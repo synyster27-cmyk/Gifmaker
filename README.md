@@ -38,6 +38,8 @@ Undo (editor header) reverses it. Note: once applied the pixels are gone from th
 - **Trim workspace** (between the preview and the timeline): play/time pill, Set Start / Set End, Start/End steppers (±0.1 s),
   a filmstrip with draggable `‹ ›` handles and a scrubbable playhead. Non-destructive: trimmed-out frames are dimmed in the
   timeline, skipped in preview and export, and the range is saved with the project. Reset trim restores everything.
+- **Direction** (editor tab, next to Speed): tap Normal ➜, Reverse ⬅ or Ping-Pong ⇄. The preview plays while you choose, and the
+  choice applies to GIF, video and image export. (Loop, in Playback, is separate: it only sets how many times the GIF repeats.)
 - **Text layers** (up to 10): each has its own text, size, colours, position and an optional *time range* (same clock as
   the Trim panel). Drag a text directly on the preview to move it. Old single-text projects open as one layer.
 - **Export as video or images**: MP4 (or WebM if the WebView can't do MP4), recorded in real time from the same renderer; the

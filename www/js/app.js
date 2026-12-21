@@ -172,6 +172,8 @@
       fit: el.fitMode.value,
       bg: el.bgColor.value || '#000000',
       bgTransparent: !!el.bgTransparent.checked,
+      bgPattern: state.bgPattern || '',
+      bgInset: state.bgInset || 0,
       compressQ: state.compressQ,
       quality: qualityToSampler(state.compressQ),
       colorLevels: qualityToColorLevels(state.compressQ),
@@ -528,6 +530,7 @@
     } else {
       ctx.fillStyle = s.bg;
       ctx.fillRect(0, 0, logicalW, logicalH);
+      if (s.bgPattern) Backgrounds.paint(ctx, s.bgPattern, logicalW, logicalH);
     }
 
     var sx = 0, sy = 0, srcW = sw, srcH = sh;
@@ -542,6 +545,11 @@
       srcW = logicalW / rv; srcH = logicalH / rv;
       sx = (sw - srcW) / 2; sy = (sh - srcH) / 2;
     } // 'stretch' keeps the defaults
+    if (s.bgInset) {                  // shrink the picture so the background frames it
+      var k = 1 - s.bgInset / 100;
+      dx = logicalW / 2 + (dx - logicalW / 2) * k; dy = logicalH / 2 + (dy - logicalH / 2) * k;
+      dw *= k; dh *= k;
+    }
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
@@ -1525,7 +1533,7 @@
       return;
     }
     if ((end - start > 15 || count > 100) &&
-        !confirm('This will extract ' + count + ' frames from ' + (end - start).toFixed(1) +
+        !await ask('This will extract ' + count + ' frames from ' + (end - start).toFixed(1) +
                  's of video. The GIF will be large and slow to build. Continue?')) {
       return;
     }
@@ -1612,7 +1620,7 @@
     }
     var megapixels = (s.w * s.h * sequence.length) / 1e6;
     if ((sequence.length > 150 || megapixels > 120) &&
-        !confirm('This GIF has ' + sequence.length + ' frames at ' + s.w + '×' + s.h +
+        !await ask('This GIF has ' + sequence.length + ' frames at ' + s.w + '×' + s.h +
                  ' – rendering may take a while and the file could be very large. Continue?\n\n' +
                  'Tip: use Compress to lower the size or quality and shrink it.')) {
       return;
@@ -1891,7 +1899,7 @@
     var reps = s.loopMode === 'count' ? s.loopCount : 1;
     var seqMs = 0;
     order.forEach(function (i) { seqMs += frameDelay(state.frames[i], s); });
-    if (seqMs * reps > 60000 && !confirm('This video will be ' + Math.round(seqMs * reps / 1000) +
+    if (seqMs * reps > 60000 && !await ask('This video will be ' + Math.round(seqMs * reps / 1000) +
       ' s long and is recorded in real time. Continue?')) return;
 
     var s2 = Object.assign({}, s, { w: s.w - (s.w % 2), h: s.h - (s.h % 2), bgTransparent: false });   // video needs even sizes
@@ -2091,9 +2099,9 @@
 
     // Playback + timeline
     el.btnPlay.addEventListener('click', togglePlay);
-    el.btnClearFrames.addEventListener('click', function () {
+    el.btnClearFrames.addEventListener('click', async function () {
       if (!state.frames.length) return;
-      if (confirm('Remove all ' + state.frames.length + ' frames from the timeline?')) clearFrames();
+      if (await ask('Remove all ' + state.frames.length + ' frames from the timeline?')) clearFrames();
     });
 
     // Video panel
@@ -2105,7 +2113,7 @@
     // Reset
     el.btnReset.addEventListener('click', async function () {
       if (state.frames.length || state.video) {
-        if (!confirm('Reset the editor? Unsaved changes will be lost (saved projects are not affected).')) return;
+        if (!await ask('Reset the editor? Unsaved changes will be lost (saved projects are not affected).')) return;
       }
       state.autosaveArmed = false;
       clearTimeout(autosaveTimer);
@@ -2718,6 +2726,8 @@
     setSelect(el.fitMode, m.fit, 'contain');
     el.bgColor.value = /^#[0-9a-f]{6}$/i.test(m.bg) ? m.bg : '#000000';
     el.bgTransparent.checked = !!m.bgTransparent;
+    state.bgPattern = m.bgPattern || '';
+    state.bgInset = m.bgInset || 0;
     // projects saved before the Compress tool only have the old 1..30 sampler value
     state.compressQ = settings && settings.compressQ != null
       ? clampInt(settings.compressQ, 1, 100, 70)
@@ -3104,7 +3114,7 @@
   async function openProjectById(id) {
     if (state.importing || state.extracting) { toast('Wait for the current task to finish first.', 'warn'); return; }
     if (id !== state.projectId || isDirty()) {
-      if (isDirty() && !confirm('Open another project? Unsaved changes in the current one will be lost.')) return;
+      if (isDirty() && !await ask('Open another project? Unsaved changes in the current one will be lost.')) return;
     }
     clearTimeout(autosaveTimer);
     hideModal(el.projectsModal);
@@ -3127,7 +3137,7 @@
   }
 
   async function newProject() {
-    if (isDirty() && !confirm('Start a new project? Unsaved changes in the current one will be lost.')) return;
+    if (isDirty() && !await ask('Start a new project? Unsaved changes in the current one will be lost.')) return;
     clearTimeout(autosaveTimer);
     stop();
     state.frames = [];
@@ -3148,7 +3158,7 @@
   }
 
   async function deleteProjectById(row) {
-    if (!confirm('Delete “' + row.name + '”? This cannot be undone.')) return;
+    if (!await ask('Delete “' + row.name + '”? This cannot be undone.')) return;
     try {
       await enqueue(function () { return ProjectStore.remove(row.id); });
       if (row.id === state.projectId) {
@@ -3301,6 +3311,7 @@
         var tile = document.createElement('div'); tile.className = 'mg-tile' + (selected(i) ? ' on' : '');
         var img = document.createElement('img'); img.src = frame.thumb; img.alt = 'Frame ' + (i + 1); img.loading = 'lazy';
         img.addEventListener('click', function () {
+          state.currentIdx = i;
           if (sel && sel[0] === i && sel[1] === i) sel = null;
           else sel = sel && sel[0] === sel[1] ? [sel[0], i] : [i, i];
           var top = grid.scrollTop; draw(); grid.scrollTop = top;
@@ -3421,14 +3432,16 @@
   var THEME_KEY = 'gifstudio.theme';
   var THEMES = [
     { id: 'default', name: 'Default', hint: 'Soft pastel colours', meta: null },
-    { id: 'village', name: 'Village', hint: 'Fantasy game: wood, gold and chunky buttons', meta: '#4f8a2b' },
+    { id: 'arcade', name: '90s Arcade', hint: 'Neon cabinet, scanlines, sounds and high score', meta: '#14123a' },
+    { id: 'skate', name: 'Skate', hint: 'Checkerboard, grip tape and skate decks', meta: '#141414' },
     { id: 'retro', name: 'Retro', hint: 'Cream paper, chunky outlines, monospace type', meta: '#f3e6c4' }
   ];
   var GEAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 
   function savedTheme() {
     var id = 'default';
-    try { id = localStorage.getItem(THEME_KEY) || 'default'; } catch (e) { /* storage unavailable: use default */ }
+    try { id = localStorage.getItem(THEME_KEY) || 'default';
+      if (id === 'village') id = 'arcade'; } catch (e) { /* storage unavailable: use default */ }
     return THEMES.some(function (t) { return t.id === id; }) ? id : 'default';
   }
   function applyTheme(id, persist) {
@@ -3507,6 +3520,110 @@
     var speed = $('speedRulerWrap'), size = $('toolResizePanel'), manage = $('managePanel');
     [manage, speed, size].forEach(function (n) { ctx.appendChild(n); });
 
+    // Direction tab: three icon buttons. The preview plays while you choose, so the effect is visible straight away.
+    var DIRS = [
+      ['normal', 'Normal', 'M4 12h15M14 6l6 6-6 6'],
+      ['reverse', 'Reverse', 'M20 12H5M10 6l-6 6 6 6'],
+      ['pingpong', 'Ping-Pong', 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4']
+    ];
+    var dirPanel = document.createElement('div'); dirPanel.className = 'ed-dir hidden'; ctx.appendChild(dirPanel);
+    DIRS.forEach(function (d) {
+      var b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-dir', d[0]);
+      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d[2] + '"/></svg><span>' + d[1] + '</span>';
+      b.addEventListener('click', function () {
+        el.direction.value = d[0];
+        el.direction.dispatchEvent(new Event('change'));
+        dirSync(); markChanged();
+        if (state.frames.length && !state.playing) play();
+      });
+      dirPanel.appendChild(b);
+    });
+    function dirSync() {
+      Array.prototype.forEach.call(dirPanel.children, function (b) { b.classList.toggle('on', b.getAttribute('data-dir') === el.direction.value); });
+    }
+    el.direction.closest('label').style.display = 'none';   // the old dropdown in Playback is replaced by the Direction tab
+
+    // Background tab: solid colour or pattern, plus how much of it shows around the picture.
+    var bgPanel = document.createElement('div'); bgPanel.className = 'ed-bg hidden'; ctx.appendChild(bgPanel);
+    bgPanel.innerHTML = '<div></div><label>Border<input type="range" min="0" max="40" step="2"></label>';
+    var bgList = bgPanel.firstChild, bgRange = bgPanel.querySelector('input');
+    function bgSync() {
+      bgRange.value = state.bgInset || 0;
+      Array.prototype.forEach.call(bgList.children, function (b) { b.classList.toggle('on', b.getAttribute('data-bg') === (state.bgPattern || '')); });
+    }
+    [''].concat(Backgrounds.names).forEach(function (name) {
+      var b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-bg', name);
+      b.setAttribute('aria-label', name || 'Plain colour'); b.title = name || 'Plain colour';
+      if (name) b.style.backgroundImage = 'url(' + Backgrounds.thumb(name) + ')'; else b.textContent = 'Colour';
+      b.addEventListener('click', function () {
+        state.bgPattern = name;
+        el.bgTransparent.checked = false; syncTransparentUi();
+        if (name && !state.bgInset) state.bgInset = 10;
+        if (!name) el.bgColor.click();
+        bgSync(); refreshPreview(); markChanged();
+      });
+      bgList.appendChild(b);
+    });
+    el.bgColor.addEventListener('change', markChanged);
+    bgRange.addEventListener('input', function () { state.bgInset = +bgRange.value; refreshPreview(); markChanged(); });
+
+    // Size tab: shape presets sized from the photo or video itself. Number boxes only for Custom.
+    var nums = document.createElement('div'); nums.className = 'sz-nums';
+    while (size.firstChild) nums.appendChild(size.firstChild);
+    var chips = document.createElement('div'), fits = document.createElement('div');
+    chips.className = fits.className = 'sz-row';
+    size.appendChild(chips); size.appendChild(fits); size.appendChild(nums);
+    var custom = false;
+    function sourceShape() {
+      var c = state.frames[0] && state.frames[0].source;
+      if (!c) return null;
+      var turned = Math.abs(state.rotation % 180) === 90;
+      return { r: turned ? c.height / c.width : c.width / c.height, long: Math.min(DEFAULT_OUT_MAX_SIDE, Math.max(c.width, c.height)) };
+    }
+    var SHAPES = [['Original', 0], ['1:1', 1], ['4:5', 4 / 5], ['16:9', 16 / 9], ['9:16', 9 / 16], ['4:3', 4 / 3], ['Custom', -1]];
+    function szSync() {
+      var src = sourceShape(), now = el.outW.value / el.outH.value, found = false;
+      Array.prototype.forEach.call(chips.children, function (b, i) {
+        var r = SHAPES[i][1] || (src && src.r);
+        var on = !custom && !found && r > 0 && Math.abs(now / r - 1) < 0.015;
+        found = found || on;
+        b.classList.toggle('on', on);
+      });
+      chips.lastChild.classList.toggle('on', !found);
+      nums.classList.toggle('hidden', found);
+      Array.prototype.forEach.call(fits.children, function (b) { b.classList.toggle('on', b.getAttribute('data-fit') === el.fitMode.value); });
+    }
+    function chip(box, text, fn) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = text;
+      b.addEventListener('click', function () { fn(); szSync(); });
+      box.appendChild(b);
+      return b;
+    }
+    SHAPES.forEach(function (shape) {
+      chip(chips, shape[0], function () {
+        custom = shape[1] < 0;
+        var src = sourceShape();
+        if (custom) setLock(false);
+        else if (src) {
+          var r = shape[1] || src.r;
+          el.outW.value = Math.max(MIN_OUT, Math.round(r >= 1 ? src.long : src.long * r));
+          el.outH.value = Math.max(MIN_OUT, Math.round(r >= 1 ? src.long / r : src.long));
+          setLock(true);
+          state.dimsTouched = true;
+          el.toolWidth.value = el.outW.value; el.toolHeight.value = el.outH.value;
+          refreshPreview(); markChanged();
+        }
+        el.toolLock.setAttribute('aria-pressed', String(state.lock)); el.toolLock.innerHTML = state.lock ? '&#128274;' : '&#128275;';
+      });
+    });
+    [['contain', 'Show whole picture'], ['cover', 'Fill and trim edges']].forEach(function (f) {
+      chip(fits, f[1], function () { el.fitMode.value = f[0]; refreshPreview(); markChanged(); }).setAttribute('data-fit', f[0]);
+    });
+
+    // Decorate: one tab holding every tool that adds something on top of the picture.
+    var DECO = ['Text', 'Captions', 'Layers', 'Stickers', 'Draw', 'Eraser', 'Overlays', 'Filters', 'Effects', 'Animate', 'Motion'];
+    var deco = document.createElement('div'); deco.className = 'ed-deco hidden'; ctx.appendChild(deco);
+
     var videoMark = null;
     function show(on) {
       videoMark = on ? null : state.nextId;
@@ -3517,8 +3634,12 @@
     function select(name) {
       tab = name;
       manage.classList.toggle('hidden', name !== 'Manage'); speed.classList.toggle('hidden', name !== 'Speed');
-      size.classList.toggle('hidden', name !== 'Resize'); ctx.querySelector('.ed-anim').classList.toggle('hidden', name !== 'Animate'); trim.classList.toggle('hidden', name !== 'Trim');
-      Array.prototype.forEach.call(nav.children, function (b) { b.classList.toggle('on', b.textContent === name); });
+      size.classList.toggle('hidden', name !== 'Resize'); dirPanel.classList.toggle('hidden', name !== 'Direction'); ctx.querySelector('.ed-anim').classList.toggle('hidden', name !== 'Animate'); trim.classList.toggle('hidden', name !== 'Trim');
+      bgPanel.classList.toggle('hidden', name !== 'Background'); if (name === 'Background') bgSync();
+      if (name === 'Resize') { custom = false; szSync(); }
+      Array.prototype.forEach.call(nav.children, function (b) { b.classList.toggle('on', b.textContent === name || (b.textContent === 'Decorate' && DECO.indexOf(name) > -1)); });
+      deco.classList.toggle('hidden', name !== 'Decorate');
+      if (name === 'Direction') { dirSync(); if (state.frames.length && !state.playing) play(); }
       edSync();
     }
     var actions = {
@@ -3526,7 +3647,7 @@
       Compress: function () { el.toolCompress.click(); },
       Reset: function () { el.toolReset.click(); if (state.frames.length) setTrim(0, state.frames.length - 1); }
     };
-    ['Manage', 'Speed', 'Text', 'Resize', 'Rotate', 'Compress', 'Trim', 'Animate', 'Reset'].forEach(function (name) {
+    ['Manage', 'Speed', 'Direction', 'Text', 'Resize', 'Rotate', 'Trim', 'Animate', 'Background', 'Reset'].forEach(function (name) {
       var b = document.createElement('button'); b.textContent = name;
       b.addEventListener('click', actions[name] || function () { select(name); });
       nav.appendChild(b);
@@ -3556,7 +3677,7 @@
       '<div class="mm-row"><label>Font<select id="mmFont"></select></label><button type="button" id="mmSwatch" aria-label="Text colour">A</button>' +
       '<label class="mm-tick"><input id="mmOutline" type="checkbox"> Outline</label></div>' +
       '<div class="mm-row"><label class="mm-tick"><input id="mmAuto" type="checkbox" checked> Auto text size</label><input id="mmText" type="range" min="4" max="25" value="10" aria-label="Text size" hidden></div>' +
-      '<div class="mm-row"><label>Space<select id="mmWhere"><option value="">Fit captions</option><option value="t">Top</option><option value="b">Bottom</option><option value="tb">Top and bottom</option></select></label>' +
+      '<div class="mm-row"><label>Space<select id="mmWhere"><option value="">Fit captions</option><option value="none">No box</option><option value="t">Top</option><option value="b">Bottom</option><option value="tb">Top and bottom</option></select></label>' +
       '<label>Colour<select id="mmColour"><option value="#ffffff">White</option><option value="#000000">Black</option><option value="custom">Custom</option></select></label>' +
       '<input id="mmPick" type="color" value="#6b63f2" aria-label="Custom colour" hidden></div>' +
       '<div class="mm-row mm-size" hidden><label>Bar size<select id="mmPreset"><option>10</option><option>15</option><option selected>25</option><option>35</option><option>50</option><option value="custom">Custom</option></select></label>' +
@@ -3608,6 +3729,13 @@
       }
       var where = $('mmWhere').value, space = Math.round(src.height * $('mmPct').value / 100);
       var top = fit($('mmTop').value, where.indexOf('t') >= 0 ? space : 0), bottom = fit($('mmBottom').value, where.indexOf('b') >= 0 ? space : 0);
+      // A chosen position means a box only there; a caption for the other side sits on the picture itself.
+      function place(b, side) {
+        b.over = !!where && where.indexOf(side) < 0 && b.lines.length > 0;
+        b.textH = b.h;
+        if (b.over) b.h = 0;
+      }
+      place(top, 't'); place(bottom, 'b');
       out.width = w; out.height = top.h + src.height + bottom.h;
       var bar = $('mmColour').value === 'custom' ? $('mmPick').value : $('mmColour').value;
       var n = parseInt(bar.slice(1), 16), dark = (n >> 16) * 0.299 + (n >> 8 & 255) * 0.587 + (n & 255) * 0.114 < 150;
@@ -3618,8 +3746,11 @@
       c.fillStyle = ink; c.strokeStyle = edge; c.lineJoin = 'round'; c.textAlign = 'center'; c.textBaseline = 'middle';
       [[top, 0], [bottom, top.h + src.height]].forEach(function (p) {
         var b = p[0]; c.font = font(b.px);
-        if ($('mmOutline').checked) { c.lineWidth = b.px * 0.16; b.lines.forEach(function (line, i) { c.strokeText(line, w / 2, p[1] + (b.h - b.lines.length * b.px * 1.2) / 2 + b.px * 1.2 * (i + 0.5)); }); }
-        b.lines.forEach(function (line, i) { c.fillText(line, w / 2, p[1] + (b.h - b.lines.length * b.px * 1.2) / 2 + b.px * 1.2 * (i + 0.5)); });
+        var y = b.over ? (b === top ? p[1] : p[1] - b.textH) : p[1], boxH = b.over ? b.textH : b.h;
+        c.fillStyle = b.over ? (textColour || '#ffffff') : ink;
+        c.strokeStyle = b.over ? (textColour === '#000000' ? '#ffffff' : '#000000') : edge;
+        if ($('mmOutline').checked || b.over) { c.lineWidth = b.px * 0.16; b.lines.forEach(function (line, i) { c.strokeText(line, w / 2, y + (boxH - b.lines.length * b.px * 1.2) / 2 + b.px * 1.2 * (i + 0.5)); }); }
+        b.lines.forEach(function (line, i) { c.fillText(line, w / 2, y + (boxH - b.lines.length * b.px * 1.2) / 2 + b.px * 1.2 * (i + 0.5)); });
       });
       return out;
     }
@@ -3634,7 +3765,7 @@
     }
     function syncSpace() {
       $('mmPick').hidden = $('mmColour').value !== 'custom';
-      mm.querySelector('.mm-size').hidden = !$('mmWhere').value;
+      mm.querySelector('.mm-size').hidden = !$('mmWhere').value || $('mmWhere').value === 'none';
       $('mmPct').hidden = $('mmPreset').value !== 'custom';
       $('mmText').hidden = $('mmAuto').checked;
       $('mmPctVal').textContent = $('mmPct').value + '%';
@@ -3646,7 +3777,7 @@
     $('mmCancel').addEventListener('click', function () { mm.classList.add('hidden'); });
     $('mmOk').addEventListener('click', function () {
       mm.classList.add('hidden');
-      if (!($('mmTop').value.trim() || $('mmBottom').value.trim() || $('mmWhere').value)) return;
+      if (!($('mmTop').value.trim() || $('mmBottom').value.trim() || ($('mmWhere').value && $('mmWhere').value !== 'none'))) return;
       var done = new Map();
       clearTimeout(timer); record();
       state.frames = state.frames.map(function (f) {
@@ -3739,7 +3870,7 @@
       '<div>Motion: ' + [['none', 'Off'], ['zoom', 'Infinite zoom'], ['shake', 'Shake']].map(function (v) { return '<button data-mo="' + v[0] + '">' + v[1] + '</button>'; }).join('') + '</div>' +
       '<div>Captions: <button data-cap="Wait for it…|BOOM! 💥">Wait for it</button><button data-cap="3|2|1|GO! 🎉">Countdown</button><button data-cap="Me:|Also me:">Me / Also me</button></div>' +
       '<div>Delete frames: <button data-fr="half">Every 2nd</button><button data-fr="before">Before selected</button><button data-fr="after">After selected</button></div>' +
-      [['x2', 'Caption ends: left / right'], ['y2', 'Caption ends: up / down']].map(function (v) { return '<label>' + v[1] + '<input type="range" data-end="' + v[0] + '" min="0" max="100"></label>'; }).join('') +
+      [['x2', 'Move caption to: left / right'], ['y2', 'Move caption to: up / down']].map(function (v) { return '<label>' + v[1] + '<input type="range" data-end="' + v[0] + '" min="0" max="100"></label>'; }).join('') +
       '<div><button data-still>Stop caption moving</button></div>' +
       '<button data-done>Done</button>';
     document.body.appendChild(ov);
@@ -3759,7 +3890,7 @@
       var o = getSettings().overlay; o[e.target.getAttribute('data-k')] = +e.target.value;
       state.overlay = o; refreshPreview(); markChanged();
     });
-    ov.addEventListener('click', function (e) {
+    ov.addEventListener('click', async function (e) {
       var b = e.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-done')) return ov.classList.add('hidden');
       if (b.hasAttribute('data-still')) {
@@ -3769,7 +3900,7 @@
       if (b.hasAttribute('data-fr')) {
         var how = b.getAttribute('data-fr'), at = state.currentIdx, n = state.frames.length;
         var left = state.frames.filter(function (f, i) { return how === 'half' ? i % 2 === 0 : how === 'before' ? i >= at : i <= at; });
-        if (left.length === n || !confirm('Delete ' + (n - left.length) + ' of ' + n + ' frames?')) return;
+        if (left.length === n || !await ask('Delete ' + (n - left.length) + ' of ' + n + ' frames?')) return;
         stop();
         if (how === 'half') {             // kept frames take over the lost time, so speed stays the same
           left = left.map(function (f, i) { var gone = state.frames[i * 2 + 1]; return f.delay == null || !gone ? f : Object.assign({}, f, { delay: f.delay + (gone.delay || 0) }); });
@@ -3799,12 +3930,40 @@
       }
       ovSync(); refreshPreview(); markChanged(); play();
     });
-    var ovBtn = document.createElement('button'); ovBtn.textContent = 'Overlay';   // also holds frame and caption extras
-    ovBtn.addEventListener('click', function () {
-      if (!state.frames.length) return toast('Add some frames first.', 'warn');
-      ovSync(); ov.classList.remove('hidden');
+    // One button per tool, each with its own short panel; the preview shrinks so it stays visible.
+    var kids = Array.prototype.slice.call(ov.children);   // overlays+3 sliders, motion, captions, frames, 2 sliders, still, done
+    var group = ['fx', 'fx', 'fx', 'fx', 'motion', 'cap', 'frames', 'cap', 'cap', 'cap', 'done'];
+    kids.forEach(function (n, k) { n.setAttribute('data-g', group[k]); });
+    var done = kids[10], head = document.createElement('header');
+    done.id = 'ovDone'; head.innerHTML = '<b></b>'; head.appendChild(done); ov.insertBefore(head, ov.firstChild);
+    var current = '';
+    function ovShow() {
+      var on = getSettings().overlay.type !== 'none';
+      kids.slice(0, 10).forEach(function (n) { n.hidden = n.getAttribute('data-g') !== current || (current === 'fx' && n.tagName === 'LABEL' && !on); });
+    }
+    ov.addEventListener('click', async function (e) {
+      if (e.target === done) document.body.classList.remove('ov-open'); else ovShow();
     });
-    setTimeout(function () { nav.insertBefore(ovBtn, nav.lastChild); });
+    [['Overlays', 'fx'], ['Motion', 'motion'], ['Captions', 'cap']].forEach(function (v) {
+      var b = document.createElement('button'); b.textContent = v[0];
+      b.addEventListener('click', function () {
+        if (!state.frames.length) return toast('Add some frames first.', 'warn');
+        current = v[1]; head.firstChild.textContent = v[0]; ovSync(); ovShow();
+        ov.classList.remove('hidden'); document.body.classList.add('ov-open'); drawCurrentFrame();
+      });
+      setTimeout(function () { nav.insertBefore(b, nav.lastChild); });
+    });
+    // Frame deleting lives in Edit frames, where you can see what goes.
+    var cut = document.createElement('div'); cut.className = 'mg-cut'; cut.innerHTML = '<span>Delete:</span>';
+    Array.prototype.forEach.call(ov.querySelectorAll('[data-fr]'), function (real) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = real.textContent;
+      b.addEventListener('click', function () {
+        var n = state.frames.length; real.click();
+        if (state.frames.length !== n) $('mgEdit').click();      // redraw the grid
+      });
+      cut.appendChild(b);
+    });
+    $('mgSheet').insertBefore(cut, $('mgSheet').querySelector('footer'));
     var webp = document.createElement('button');
     webp.type = 'button'; webp.className = 'btn btn-ghost w-full mt-2'; webp.textContent = 'Export animated WebP';
     webp.addEventListener('click', function () { exportWebp(webp); });
@@ -4173,7 +4332,7 @@
     // Android Back: returns false only on the home screen, where the app may close.
     window.edBack = function () {
       var open = function (id) { return !$(id).classList.contains('hidden'); };
-      var closers = [['settingsPop', 'stClose'], ['cfgSheet', 'cfgClose'], ['moreMenu', 'moreClose'], ['mmPop', 'mmPopDone'], ['memeSheet', 'mmCancel'], ['exportScreen', 'exClose'], ['colorPop', 'colorDone'], ['fxSheet', 'fxCancel'], ['compressModal', 'cmpCancel'], ['projectsModal', 'projectsClose'], ['textSheet', 'tsCancel'], ['mgSheet', 'mgClose']];
+      var closers = [['ovPanel', 'ovDone'], ['settingsPop', 'stClose'], ['cfgSheet', 'cfgClose'], ['moreMenu', 'moreClose'], ['mmPop', 'mmPopDone'], ['memeSheet', 'mmCancel'], ['exportScreen', 'exClose'], ['colorPop', 'colorDone'], ['fxSheet', 'fxCancel'], ['compressModal', 'cmpCancel'], ['projectsModal', 'projectsClose'], ['textSheet', 'tsCancel'], ['mgSheet', 'mgClose']];
       for (var i = 0; i < closers.length; i++) {
         if (open(closers[i][0])) { $(closers[i][1]).click(); return true; }
       }
@@ -4208,7 +4367,7 @@
       var files = Array.prototype.slice.call(input.files), next = then;
       input.value = '';
       if (!files.length) return;
-      if (state.frames.length && !confirm('Start a new GIF? Unsaved changes to the current one will be lost.')) return;
+      if (state.frames.length && !await ask('Start a new GIF? Unsaved changes to the current one will be lost.')) return;
       if (state.frames.length) clearFrames();
       past = []; future = []; last = null;
       enter(); el.vidReplace.checked = true;
@@ -4269,18 +4428,26 @@
       rotate: 'M20 12a8 8 0 1 1-3-6M17 2v4h-4', scissors: 'M6 4l12 12M18 4L6 16M5 17a2 2 0 1 0 .1 0M19 17a2 2 0 1 0 .1 0',
       close: 'M5 5l14 14M19 5L5 19', eraser: 'M4 15l9-10 7 6-8 9H9zM9 10l7 6M12 20h9', smile: 'M12 3a9 9 0 1 0 .1 0M8 14q4 4 8 0M9 9h.01M15 9h.01',
       pick: 'M14 4a2.8 2.8 0 0 1 6 6l-3 3-6-6zM13 9l-9 9v2h2l9-9',
-      spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z'
+      spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z', direction: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4'
     };
     function svg(name) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + P[name] + '"/></svg>'; }
     var homeIcons = { 'GIF Editor': 'pen', 'Projects': 'folder', 'Images → GIF': 'image', 'Video → GIF': 'video', 'Camera → GIF': 'camera', 'Open a GIF': 'gif',
       'GIF → Video': 'play', 'Compress GIF': 'layers', 'GIF → Images': 'grid', 'Add text': 'text', 'Crop GIF': 'crop', 'More': 'more', 'Meme Maker': 'smile' };
     Array.prototype.forEach.call(home.querySelectorAll('.hm-cards button, .hm-rounds button'), function (b) { b.querySelector('i').innerHTML = svg(homeIcons[b.textContent.trim()] || homeIcons[b.querySelector('span').textContent]); });
-    var tabIcons = { Manage: 'grid', Speed: 'speed', Text: 'text', Resize: 'resize', Rotate: 'rotate', Compress: 'layers', Trim: 'scissors', Reset: 'close',
-      Crop: 'crop', Cover: 'cover', Draw: 'pen', Eraser: 'eraser', Stickers: 'smile', Overlay: 'spark', Effects: 'spark', Animate: 'play', Meme: 'smile', Playback: 'rotate', Filters: 'spark', Layers: 'text' };
+    var tabIcons = { Manage: 'grid', Speed: 'speed', Direction: 'direction', Text: 'text', Resize: 'resize', Rotate: 'rotate', Compress: 'layers', Trim: 'scissors', Reset: 'close',
+      Crop: 'crop', Cover: 'cover', Draw: 'pen', Eraser: 'eraser', Stickers: 'smile', Overlays: 'spark', Motion: 'play', Captions: 'text', Effects: 'spark', Animate: 'play', Background: 'layers', Meme: 'smile', Playback: 'rotate', Filters: 'spark', Layers: 'text' };
     setTimeout(function () {
       var drawIcons = { pen: 'pen', pick: 'pick', erase: 'eraser', reset: 'close' };
       Array.prototype.forEach.call(document.querySelectorAll('.fx-pen nav button'), function (b) { b.insertAdjacentHTML('afterbegin', svg(drawIcons[b.getAttribute('data-t')])); });
       Array.prototype.forEach.call(nav.children, function (b) { b.insertAdjacentHTML('afterbegin', svg(tabIcons[b.textContent])); });
+      var all = Array.prototype.slice.call(nav.children);
+      DECO.forEach(function (name) {
+        all.forEach(function (b) { if (b.textContent === name) deco.appendChild(b); });
+      });
+      var main = document.createElement('button'); main.type = 'button'; main.textContent = 'Decorate';
+      main.insertAdjacentHTML('afterbegin', svg('spark'));
+      main.addEventListener('click', function () { select('Decorate'); });
+      nav.insertBefore(main, nav.children[2] || null);
     });
 
   }

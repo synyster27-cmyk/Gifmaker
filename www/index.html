@@ -7,7 +7,7 @@
   <title>GIF Studio – Client-side GIF Maker</title>
   <script>
     /* Apply the saved theme before first paint (app.js owns the picker in Settings). */
-    try { var t = localStorage.getItem('gifstudio.theme'); if (t === 'retro' || t === 'village') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+    try { var t = localStorage.getItem('gifstudio.theme'); if (t === 'village') t = 'arcade'; if (t === 'retro' || t === 'arcade' || t === 'skate') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
   <link rel="stylesheet" href="css/tailwind.css" />
   <link rel="stylesheet" href="css/styles.css" />
@@ -478,6 +478,9 @@
   <script src="js/projectStore.js"></script>
   <script src="js/gifEncoder.js"></script>
   <script src="js/optimizer.js"></script>
+  <script src="js/popups.js"></script>
+  <script src="js/backgrounds.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/arcade.js"></script>
 </body>
 </html>
