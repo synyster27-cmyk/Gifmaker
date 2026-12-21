@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d12" />
+  <title>GIF Studio – Client-side GIF Maker</title>
+  <link rel="stylesheet" href="css/tailwind.css" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="bg-ink-950 text-slate-200 min-h-screen antialiased">
+
+  <!-- Header -->
+  <header class="border-b border-ink-700 bg-ink-900/80 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-[1500px] mx-auto px-4 py-3 flex items-center justify-between hdr-inner">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-accent-500 to-pink-500 flex items-center justify-center font-black text-white">G</div>
+        <div class="min-w-0">
+          <h1 class="font-bold text-lg leading-none">GIF Studio</h1>
+          <p class="text-xs text-slate-400 hdr-sub">Images, GIFs &amp; video → animated GIF, 100% on your device</p>
+          <p id="projectStatus" class="project-status" aria-live="polite"></p>
+        </div>
+      </div>
+      <div class="hdr-actions">
+        <button id="btnProjects" class="btn btn-ghost text-sm" type="button">Projects</button>
+        <button id="btnSave" class="btn btn-ghost text-sm" type="button">Save</button>
+        <button id="btnReset" class="btn btn-ghost text-sm" type="button">Reset</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1500px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4">
+
+    <!-- LEFT COLUMN -->
+    <section class="space-y-4 min-w-0">
+
+      <!-- Upload zone -->
+      <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Upload images, GIFs or a video">
+        <input id="fileInput" type="file" class="hidden" multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" />
+        <svg class="w-10 h-10 mx-auto text-accent-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"/></svg>
+        <p class="mt-2 font-semibold">Tap to choose images, a GIF or one video</p>
+        <p class="text-sm text-slate-400">PNG, JPG, WebP, GIF (multiple) &middot; MP4, WebM (single)</p>
+      </div>
+
+      <!-- Video extractor panel -->
+      <div id="videoPanel" class="panel hidden">
+        <div class="panel-title">Video frame extractor</div>
+        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] gap-4">
+          <video id="videoPreview" class="w-full rounded-lg bg-black max-h-52" controls muted playsinline></video>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+            <label class="field"><span>Start (s)</span><input id="vidStart" type="number" min="0" step="0.1" value="0" class="input" /></label>
+            <label class="field"><span>End (s)</span><input id="vidEnd" type="number" min="0" step="0.1" value="3" class="input" /></label>
+            <label class="field"><span>Extraction FPS</span><input id="vidFps" type="number" min="1" max="30" step="1" value="10" class="input" /></label>
+            <button id="btnExtract" class="btn btn-primary">Extract frames</button>
+          </div>
+        </div>
+        <label class="inline-flex items-center gap-2 text-xs text-slate-300 mt-3 cursor-pointer">
+          <input id="vidReplace" type="checkbox" checked class="accent-violet-500" />
+          Replace existing frames (uncheck to append)
+        </label>
+        <p id="vidInfo" class="text-xs text-slate-400 mt-2"></p>
+        <div id="extractProgressWrap" class="hidden mt-3">
+          <div class="progress"><div id="extractProgress" class="progress-bar" style="width:0%"></div></div>
+          <p id="extractProgressText" class="text-xs text-slate-400 mt-1">0%</p>
+        </div>
+      </div>
+
+      <!-- Preview + Timeline -->
+      <div class="panel">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="panel-title !mb-0">Live preview</div>
+          <div class="flex items-center gap-2">
+            <span id="previewInfo" class="text-xs text-slate-400"></span>
+            <button id="btnPlay" class="btn btn-primary">&#9654; Play</button>
+          </div>
+        </div>
+        <div class="preview-stage">
+          <canvas id="previewCanvas" width="480" height="270"></canvas>
+          <div id="emptyPreview" class="absolute inset-0 flex items-center justify-center text-slate-500 text-sm pointer-events-none">Add frames to see a preview</div>
+        </div>
+        <section class="gif-tools" aria-label="GIF adjustment tools">
+          <div class="gif-tool-readout">
+            <span id="toolDuration">Duration 00:00</span>
+            <span id="toolFps">10.0 fps</span>
+          </div>
+          <div class="speed-ruler-wrap" id="speedRulerWrap">
+            <div class="speed-ruler" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <input id="toolSpeed" type="range" min="20" max="1000" step="10" value="100" aria-label="GIF speed" />
+          </div>
+          <div id="toolResizePanel" class="tool-adjust-panel hidden">
+            <label>Width <input id="toolWidth" type="number" min="16" max="1920" value="480" /></label>
+            <button id="toolLock" type="button" aria-pressed="true" title="Lock aspect ratio">&#128274;</button>
+            <label>Height <input id="toolHeight" type="number" min="16" max="1920" value="270" /></label>
+          </div>
+          <div id="managePanel" class="mg-row hidden"><button type="button" id="mgEdit" class="gif-tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19zM4 22h16"/></svg><span>Edit frames</span></button><button type="button" id="mgGif" class="gif-tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 .1 0M9 10H7v4h2v-2M12 10v4M17 10h-2v4M15 12h1.500"/></svg><span>Add GIF</span></button><button type="button" id="mgPhoto" class="gif-tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 17l5-5 4 4 3-3 4 4M9 9h.01"/></svg><span>Add photo</span></button><button type="button" id="mgVideo" class="gif-tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11v12H4zM15 10l5-3v10l-5-3"/></svg><span>Add video</span></button><button type="button" id="mgCamera" class="gif-tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4l2-3h4l2 3h4v11H4zM12 10a3.500 3.500 0 1 0 .1 0"/></svg><span>Camera</span></button><input id="mgInput" type="file" class="hidden" /></div>
+          <div class="gif-tool-buttons">
+            <button type="button" id="toolManage" class="gif-tool" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg><span>Manage</span></button>
+            <button type="button" id="toolRotate" class="gif-tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.2 6M4 5v6h6"/></svg><span>Rotate</span></button>
+            <button type="button" id="toolResize" class="gif-tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M5 9V5h4M15 19h4v-4M7 19H5v-2M19 7V5h-2"/></svg><span>Resize</span></button>
+            <button type="button" id="toolSpeedButton" class="gif-tool active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0M12 12l4-4M12 18v-1"/><path d="M7 18h10"/></svg><span>Speed</span></button>
+            <button type="button" id="toolText" class="gif-tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg><span>Text</span></button>
+            <button type="button" id="toolCompress" class="gif-tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v6m0 0-2.5-2.5M12 9l2.5-2.5M12 21v-6m0 0-2.5 2.5M12 15l2.5 2.5M4 12h16"/></svg><span>Compress</span></button>
+            <button type="button" id="toolReset" class="gif-tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.3 5.7M4 5v6h6"/></svg><span>Reset</span></button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Trim workspace -->
+      <div id="trimPanel" class="panel hidden">
+        <div class="panel-title">Trim</div>
+        <div class="trim-top">
+          <button id="trimPlay" class="trim-pill" type="button"><span id="trimPlayIcon">&#9654;</span><span id="trimNow">00:00.0</span></button>
+          <div class="trim-top-right">
+            <button id="trimSetStart" class="trim-pill" type="button">Set Start</button>
+            <button id="trimSetEnd" class="trim-pill" type="button">Set End</button>
+          </div>
+        </div>
+        <div class="trim-times">
+          <div class="trim-col"><span>Start Time</span>
+            <div class="trim-stepper"><button id="trimStartMinus" type="button" aria-label="Start earlier">&minus;</button><b id="trimStartVal">00:00.0</b><button id="trimStartPlus" type="button" aria-label="Start later">+</button></div>
+          </div>
+          <div id="trimLen" class="trim-len">0.0s</div>
+          <div class="trim-col"><span>End Time</span>
+            <div class="trim-stepper"><button id="trimEndMinus" type="button" aria-label="End earlier">&minus;</button><b id="trimEndVal">00:00.0</b><button id="trimEndPlus" type="button" aria-label="End later">+</button></div>
+          </div>
+        </div>
+        <div id="trimStrip" class="trim-strip" aria-label="Trim range">
+          <div id="trimThumbs" class="trim-thumbs"></div>
+          <div id="trimDimL" class="trim-dim"></div>
+          <div id="trimDimR" class="trim-dim"></div>
+          <div id="trimWin" class="trim-win">
+            <div id="trimHandleL" class="trim-handle" role="slider" aria-label="Trim start">&lsaquo;</div>
+            <div id="trimHandleR" class="trim-handle" role="slider" aria-label="Trim end">&rsaquo;</div>
+          </div>
+          <div id="trimHead" class="trim-head"></div>
+        </div>
+        <div class="trim-foot">
+          <span id="trimInfo"></span>
+          <button id="trimReset" class="btn btn-ghost btn-sm" type="button">Reset trim</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="flex items-center justify-between mb-3">
+          <div class="panel-title !mb-0">Timeline <span id="frameCount" class="text-slate-400 font-normal">(0 frames)</span></div>
+          <button id="btnClearFrames" class="btn btn-ghost text-xs">Clear all</button>
+        </div>
+        <div id="timeline" class="timeline">
+          <p class="text-sm text-slate-500 p-4">No frames yet.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: controls -->
+    <aside class="space-y-4">
+
+      <div class="panel">
+        <div class="panel-title">Canvas &amp; timing</div>
+        <div class="grid grid-cols-[1fr_auto_1fr] gap-2 items-end">
+          <label class="field"><span>Width (px)</span><input id="outW" type="number" min="16" max="1920" value="480" class="input" /></label>
+          <button id="btnLock" class="btn btn-icon" title="Aspect ratio lock" aria-pressed="true">&#128274;</button>
+          <label class="field"><span>Height (px)</span><input id="outH" type="number" min="16" max="1920" value="270" class="input" /></label>
+        </div>
+
+        <div class="grid grid-cols-[1fr_auto] gap-3 mt-4 items-end">
+          <label class="field"><span>Fit frames to canvas</span>
+            <select id="fitMode" class="input">
+              <option value="contain">Contain (letterbox)</option>
+              <option value="cover">Cover (crop)</option>
+              <option value="stretch">Stretch</option>
+            </select>
+          </label>
+          <label class="field"><span>Background</span><input id="bgColor" type="color" value="#000000" class="input h-10 w-16 p-1" /></label>
+        </div>
+
+        <label class="check-row mt-3" for="bgTransparent">
+          <input id="bgTransparent" type="checkbox" />
+          <span>Transparent background <small>(keeps GIF transparency)</small></span>
+        </label>
+
+        <label class="field mt-4">
+          <span>Frame delay: <b id="delayLabel">100 ms</b> <em id="fpsLabel" class="text-slate-500 not-italic">(10 FPS)</em></span>
+          <input id="delay" type="range" min="20" max="1000" step="10" value="100" />
+        </label>
+
+        <div id="keepTimingWrap" class="hidden mt-3">
+          <label class="check-row" for="keepTiming">
+            <input id="keepTiming" type="checkbox" />
+            <span>Keep each frame&rsquo;s original timing <small id="timingHint"></small></span>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 mt-4">
+          <label class="field"><span>Loop</span>
+            <select id="loopMode" class="input">
+              <option value="infinite">Infinite</option>
+              <option value="count">Specific count</option>
+            </select>
+          </label>
+          <label class="field"><span>Loop count</span><input id="loopCount" type="number" min="1" max="100" value="1" class="input" disabled /></label>
+        </div>
+
+        <label class="field mt-4"><span>Direction</span>
+          <select id="direction" class="input">
+            <option value="normal">Normal</option>
+            <option value="reverse">Reverse</option>
+            <option value="pingpong">Ping-Pong / Boomerang</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">Filters</div>
+        <div id="filterGroup" class="grid grid-cols-3 gap-2">
+          <button class="chip active" data-filter="none">None</button>
+          <button class="chip" data-filter="grayscale">Grayscale</button>
+          <button class="chip" data-filter="sepia">Sepia</button>
+          <button class="chip" data-filter="contrast">Hi-Contrast</button>
+          <button class="chip" data-filter="brightness">Brightness</button>
+        </div>
+        <label id="brightnessWrap" class="field mt-3 hidden">
+          <span>Brightness: <b id="brightnessLabel">130%</b></span>
+          <input id="brightness" type="range" min="50" max="200" value="130" />
+        </label>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">Text layers</div>
+        <div id="textLayers" class="layer-chips"></div>
+        <label class="field"><span>Text</span><input id="txtContent" type="text" placeholder="Your caption…" class="input" maxlength="120" /></label>
+        <button id="btnTextStyle" class="btn btn-primary w-full mt-3" type="button">Style&hellip; <small style="font-weight:500;opacity:.8">colour, outline, background, font</small></button>
+        <label class="field mt-3"><span>X position: <b id="txtXLabel">50%</b></span><input id="txtX" type="range" min="0" max="100" value="50" /></label>
+        <label class="field mt-3"><span>Y position: <b id="txtYLabel">88%</b></span><input id="txtY" type="range" min="0" max="100" value="88" /></label>
+        <p class="text-xs text-slate-400 mt-2">Tip: drag the text directly on the preview to move it.</p>
+
+        <label class="check-row mt-3" for="txtTimed">
+          <input id="txtTimed" type="checkbox" />
+          <span>Only show during a time range <small>Times use the same clock as the Trim panel</small></span>
+        </label>
+        <div id="txtTimeWrap" class="hidden mt-3">
+          <div class="grid grid-cols-2 gap-3">
+            <label class="field"><span>Show from (s)</span><input id="txtStartT" type="number" min="0" step="0.1" class="input" /></label>
+            <label class="field"><span>Show until (s)</span><input id="txtEndT" type="number" min="0" step="0.1" class="input" /></label>
+          </div>
+          <div class="flex gap-2 mt-2">
+            <button id="txtStartPlay" class="btn btn-ghost btn-sm" type="button">From playhead</button>
+            <button id="txtEndPlay" class="btn btn-ghost btn-sm" type="button">Until playhead</button>
+          </div>
+        </div>
+        <div class="mt-3"><button id="txtDelete" class="btn btn-ghost btn-sm" type="button" style="color:#fca5a5">Delete this text</button></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">Export</div>
+        <div class="export-summary">
+          <div class="es-text">
+            <span class="es-label">Compression</span>
+            <b id="compressSummary">Quality 70</b>
+          </div>
+          <button id="btnCompressOpen" class="btn btn-ghost btn-sm" type="button">Compress&hellip;</button>
+        </div>
+        <button id="btnGenerate" class="btn btn-primary w-full mt-4 py-3 text-base">Generate GIF</button>
+        <div id="renderProgressWrap" class="hidden mt-3">
+          <div class="progress"><div id="renderProgress" class="progress-bar" style="width:0%"></div></div>
+          <p id="renderProgressText" class="text-xs text-slate-400 mt-1">0%</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">Export as video or images</div>
+        <button id="btnVideo" class="btn btn-ghost w-full" type="button">Export video</button>
+        <p id="videoNote" class="text-xs text-slate-400 mt-2"></p>
+        <div class="grid grid-cols-[1fr_auto] gap-3 mt-4 items-end">
+          <label class="field"><span>Image format</span>
+            <select id="imgFormat" class="input"><option value="png">PNG (lossless, keeps transparency)</option><option value="jpeg">JPG (smaller)</option></select>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-3 mt-3">
+          <button id="btnFrame" class="btn btn-ghost" type="button">Current frame</button>
+          <button id="btnZip" class="btn btn-ghost" type="button">All frames (ZIP)</button>
+        </div>
+        <p class="text-xs text-slate-400 mt-2">Uses your size, rotation, filter, text and trim settings.</p>
+        <div id="otherProgressWrap" class="hidden mt-3">
+          <div class="progress"><div id="otherProgress" class="progress-bar" style="width:0%"></div></div>
+          <p id="otherProgressText" class="text-xs text-slate-400 mt-1">0%</p>
+        </div>
+      </div>
+
+      <div id="resultPanel" class="panel hidden">
+        <div class="panel-title">Result</div>
+        <div class="result-stage"><img id="resultImg" alt="Generated GIF" /></div>
+        <div class="flex justify-between text-sm mt-3 text-slate-300">
+          <span id="resultDims"></span>
+          <span id="resultSize" class="font-semibold text-accent-400"></span>
+        </div>
+        <a id="btnDownload" class="btn btn-success w-full mt-3 text-center" download="animation.gif" href="#">Download GIF</a>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Projects dialog -->
+  <div id="projectsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="projectsTitle">
+    <div class="modal-backdrop" data-close="projectsModal"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="projectsTitle">Projects</h2>
+        <button id="projectsClose" class="btn btn-ghost btn-sm" type="button" aria-label="Close">&#10005;</button>
+      </div>
+      <div class="save-row">
+        <label class="field"><span>Project name</span>
+          <input id="projectName" type="text" class="input" maxlength="60" placeholder="Untitled project" autocomplete="off" />
+        </label>
+        <div class="save-actions">
+          <button id="btnSaveProject" class="btn btn-primary" type="button">Save</button>
+          <button id="btnSaveAs" class="btn btn-ghost" type="button">Save as new copy</button>
+        </div>
+      </div>
+      <div class="modal-sub">Saved on this device</div>
+      <div id="projectList" class="project-list"></div>
+      <div class="modal-foot">
+        <button id="btnNewProject" class="btn btn-ghost" type="button">+ New project</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Text style sheet -->
+  <div id="textSheet" class="tsheet hidden" role="dialog" aria-label="Edit text">
+    <div class="ts-head">
+      <button id="tsCancel" class="ts-icon" type="button" aria-label="Discard changes"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+      <input id="tsText" class="ts-input" type="text" maxlength="120" placeholder="Type your text&hellip;" autocomplete="off" />
+      <button id="tsOk" class="ts-icon" type="button" aria-label="Apply"><svg viewBox="0 0 24 24"><path d="m4 12.5 5 5L20 6.5"/></svg></button>
+    </div>
+    <div class="ts-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="recent" aria-label="Recent styles"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 5v5h5M12 8v4.5l3 2"/></svg></button>
+      <button type="button" role="tab" data-tab="color" aria-label="Text colour"><svg viewBox="0 0 24 24"><path d="m6 18 6-13 6 13M8.5 13h7"/><path class="ts-bar" d="M4 21h16" stroke-width="2.4"/></svg></button>
+      <button type="button" role="tab" data-tab="stroke" aria-label="Outline"><svg viewBox="0 0 24 24"><path d="m4 16 9.5-9.5 3.5 3.5L7.5 19.5 4 20zM12 8l3.5 3.5"/><path class="ts-bar" d="M13 21h7" stroke-width="2.4"/></svg></button>
+      <button type="button" role="tab" data-tab="fill" aria-label="Background"><svg viewBox="0 0 24 24"><path d="m6 11 6-6 7 7-6 6zM3 11l7-7M19 16c1.2 1.6 2 2.6 2 3.6a2 2 0 0 1-4 0c0-1 .8-2 2-3.6z"/><path class="ts-bar" d="M4 21h9" stroke-width="2.4"/></svg></button>
+      <button type="button" role="tab" data-tab="font" aria-label="Font"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v15" stroke-width="3"/></svg></button>
+    </div>
+    <div class="ts-body">
+      <div class="ts-pane" data-pane="recent">
+        <p id="tsRecentEmpty" class="ts-empty">Styles you apply will show up here so you can reuse them.</p>
+        <div id="tsRecent" class="ts-recent"></div>
+      </div>
+      <div class="ts-pane" data-pane="color">
+        <div class="ts-row">
+          <span class="ts-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5v14M20 5v14M8 9h8M12 9v7"/></svg></span>
+          <div class="cmp-slider ts-slider" id="tsLetterSlider"><div class="cmp-ticks" aria-hidden="true"></div><input id="tsLetter" type="range" min="0" max="30" step="1" value="0" aria-label="Letter spacing" /></div>
+          <b class="ts-val" id="tsLetterVal">0</b>
+        </div>
+        <div class="ts-row">
+          <span class="ts-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2M11 7h9M11 12h9M11 17h9"/></svg></span>
+          <div class="cmp-slider ts-slider" id="tsLineSlider"><div class="cmp-ticks" aria-hidden="true"></div><input id="tsLine" type="range" min="8" max="25" step="1" value="10" aria-label="Line spacing" /></div>
+          <b class="ts-val" id="tsLineVal">10</b>
+        </div>
+      </div>
+      <div class="ts-pane" data-pane="stroke">
+        <div class="ts-row">
+          <span class="ts-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8h16M4 12h16M4 17h16" stroke-width="1.5"/><path d="M4 8h16" stroke-width="3"/></svg></span>
+          <div class="cmp-slider ts-slider" id="tsStrokeWSlider"><div class="cmp-ticks" aria-hidden="true"></div><input id="tsStrokeW" type="range" min="0" max="20" step="1" value="4" aria-label="Outline width" /></div>
+          <b class="ts-val" id="tsStrokeWVal">4</b>
+        </div>
+      </div>
+      <div class="ts-pane" data-pane="fill">
+        <div class="ts-row">
+          <span class="ts-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="3"/><path d="M9 12h6"/></svg></span>
+          <div class="cmp-slider ts-slider" id="tsPadSlider"><div class="cmp-ticks" aria-hidden="true"></div><input id="tsPad" type="range" min="0" max="60" step="1" value="25" aria-label="Background padding" /></div>
+          <b class="ts-val" id="tsPadVal">25</b>
+        </div>
+        <button id="tsNoFill" class="ts-chip" type="button">No background</button>
+      </div>
+      <div class="ts-pane" data-pane="font">
+        <div class="ts-row">
+          <span class="ts-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 19 8 6l5 13M5 15h6M15 19l3.5-8L22 19M16.2 16.5h4.6"/></svg></span>
+          <div class="cmp-slider ts-slider" id="tsSizeSlider"><div class="cmp-ticks" aria-hidden="true"></div><input id="tsSize" type="range" min="8" max="300" step="1" value="36" aria-label="Font size" /></div>
+          <b class="ts-val" id="tsSizeVal">36</b>
+        </div>
+        <div id="tsFonts" class="ts-fonts"></div>
+        <label class="ts-check"><input id="tsBold" type="checkbox" /><span>Bold</span></label>
+      </div>
+      <div id="tsColors" class="ts-colors">
+        <div class="ts-swatches" id="tsSwatches"></div>
+        <div class="ts-opacity" id="tsOpacityWrap"><div class="ts-opacity-fill" id="tsOpacityFill"></div><input id="tsOpacity" type="range" min="0" max="100" step="1" value="100" aria-label="Opacity" /></div>
+        <div class="ts-picker" id="tsPicker"><canvas id="tsPickerCanvas" width="640" height="150"></canvas><i id="tsPickerDot" class="hidden"></i></div>
+        <input id="tsNative" type="color" class="hidden" tabindex="-1" aria-hidden="true" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Compress dialog -->
+  <div id="compressModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="cmpTitle">
+    <div class="modal-backdrop" id="cmpBackdrop"></div>
+    <div class="cmp-card">
+      <h2 id="cmpTitle" class="cmp-title">Compress</h2>
+      <p class="cmp-desc">The smaller value means the file size will be smaller and the quality will be worse.</p>
+
+      <section class="cmp-sec">
+        <div class="cmp-row"><span class="cmp-label"><b>Resolution</b>: <span id="cmpResVal">480 x 270</span></span></div>
+        <div class="cmp-slider" id="cmpResSlider">
+          <div class="cmp-ticks" aria-hidden="true"></div>
+          <input id="cmpRes" type="range" min="0" max="100" step="1" value="100" aria-label="Resolution" />
+        </div>
+      </section>
+
+      <section class="cmp-sec">
+        <div class="cmp-row">
+          <span class="cmp-label"><b>Quality</b>: <span id="cmpQVal">70</span></span>
+          <button class="cmp-info" type="button" data-help="cmpQHelp" aria-label="About quality" aria-expanded="false">i</button>
+        </div>
+        <p id="cmpQHelp" class="cmp-help hidden">Lower quality reduces colour detail, which makes the GIF much smaller. Values near 100 keep the picture almost untouched.</p>
+        <div class="cmp-slider" id="cmpQSlider">
+          <div class="cmp-ticks" aria-hidden="true"></div>
+          <input id="cmpQ" type="range" min="1" max="100" step="1" value="70" aria-label="Quality" />
+        </div>
+      </section>
+
+      <section class="cmp-sec">
+        <div class="cmp-row">
+          <span class="cmp-label"><b>Repeat</b></span>
+          <button class="cmp-info" type="button" data-help="cmpRHelp" aria-label="About repeat" aria-expanded="false">i</button>
+        </div>
+        <p id="cmpRHelp" class="cmp-help hidden">How many times the animation plays. &infin; loops forever; 1 plays once and stops.</p>
+        <div class="cmp-seg" id="cmpRepeat" role="radiogroup" aria-label="Repeat">
+          <button type="button" role="radio" data-repeat="0" aria-label="Loop forever">&infin;</button>
+          <button type="button" role="radio" data-repeat="1">1</button>
+          <button type="button" role="radio" data-repeat="5">5</button>
+          <button type="button" role="radio" data-repeat="10">10</button>
+          <button type="button" role="radio" data-repeat="15">15</button>
+          <button type="button" role="radio" data-repeat="20">20</button>
+        </div>
+      </section>
+
+      <div class="cmp-actions">
+        <button id="cmpCancel" class="cmp-btn" type="button">Cancel</button>
+        <button id="cmpOk" class="cmp-btn" type="button">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Crash / close recovery dialog -->
+  <div id="recoverModal" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="recoverTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head"><h2 id="recoverTitle">Recover your work?</h2></div>
+      <p id="recoverInfo" class="text-sm text-slate-300"></p>
+      <div class="save-actions mt-4">
+        <button id="btnRecover" class="btn btn-primary" type="button">Restore</button>
+        <button id="btnDiscardDraft" class="btn btn-ghost" type="button">Discard</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="mgSheet" class="mg-sheet hidden" role="dialog" aria-modal="true" aria-label="Edit frames">
+    <header><button type="button" id="mgClose" aria-label="Close">✕</button><b id="mgCount"></b><button type="button" id="mgUndo" aria-label="Undo">↶</button><button type="button" id="mgRedo" aria-label="Redo">↷</button></header>
+    <p>Tap a frame, then another, to select a section.</p>
+    <div id="mgGrid" class="mg-grid"></div>
+    <footer><button type="button" id="mgRemove">Remove selected</button><button type="button" id="mgAdd">+ Add</button></footer>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- gif.js (bundled). Worker script is fetched & wrapped in a Blob in gifEncoder.js -->
+  <script src="js/vendor/gif.js"></script>
+  <script src="js/videoParser.js"></script>
+  <script src="js/gifDecoder.js"></script>
+  <script src="js/projectStore.js"></script>
+  <script src="js/gifEncoder.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

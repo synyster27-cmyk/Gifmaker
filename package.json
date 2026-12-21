@@ -1,0 +1,22 @@
+{
+  "name": "gif-studio-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GIF Studio – client-side GIF maker packaged as an Android app with Capacitor",
+  "scripts": {
+    "build:css": "tailwindcss -c tailwind.config.js -i src/tailwind.input.css -o www/css/tailwind.css --minify",
+    "sync": "npm run build:css && cap sync android",
+    "open": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.7.1",
+    "tailwindcss": "^3.4.19"
+  }
+}
