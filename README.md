@@ -7,6 +7,20 @@ Everything runs on the phone: no server, no uploads, works offline (Tailwind CSS
 - Supports Android 7.0+ (API 24) up to Android 16 (API 36)
 - Saving: tapping **Download GIF** opens the Android share sheet (Save to Files, Photos/Drive, WhatsApp, …)
 
+## Settings & themes
+
+- A **gear button** sits at the far right of the Home and Editor headers and opens the **Settings** popup.
+- **Themes**: *Default* (soft pastel) or *Retro* (cream paper, thick outlines, hard shadows, monospace type). The choice is applied
+  instantly and remembered on the device (`localStorage` key `gifstudio.theme`). To add another theme, add it to `THEMES` in
+  `www/js/app.js` and write a `html[data-theme="<id>"]` block in `www/css/styles.css`.
+
+## Cover tool (blur / pixelate / hide an area)
+
+Editor bottom bar -> **Cover**. Draw a box on the picture (drag to draw, drag the dots to resize, drag inside to move), choose
+**Blur**, **Pixelate**, **Black** or **White**, set the **Strength**, then tap the tick. The same area is covered on every frame
+inside the trim range. The box has a fixed position, so for a moving subject cover it in sections (trim, cover, trim again).
+Undo (editor header) reverses it. Note: once applied the pixels are gone from the project, so keep a saved copy if you may need the original.
+
 ## Projects, autosave & GIF editing
 
 - **Projects** (header): save the whole editable state locally – every frame in order, canvas size, rotation,

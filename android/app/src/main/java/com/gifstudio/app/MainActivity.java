@@ -30,7 +30,7 @@ public class MainActivity extends BridgeActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
         View content = findViewById(android.R.id.content);
-        content.setBackgroundColor(Color.WHITE);
+        content.setBackgroundColor(Color.parseColor("#1f2238"));
         ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
             Insets i = insets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
@@ -38,11 +38,20 @@ public class MainActivity extends BridgeActivity {
             return WindowInsetsCompat.CONSUMED;
         });
 
-        getWindow().setStatusBarColor(Color.WHITE);
-        getWindow().setNavigationBarColor(Color.WHITE);
+        getWindow().setStatusBarColor(Color.parseColor("#1f2238"));
+        getWindow().setNavigationBarColor(Color.parseColor("#1f2238"));
         WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), content);
         bars.show(WindowInsetsCompat.Type.systemBars());
-        bars.setAppearanceLightStatusBars(true);
-        bars.setAppearanceLightNavigationBars(true);
+        bars.setAppearanceLightStatusBars(false);
+        bars.setAppearanceLightNavigationBars(false);
+    }
+
+    // Re-apply after plugins and resume, so the icons stay white on the dark bars.
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        bars.setAppearanceLightStatusBars(false);
+        bars.setAppearanceLightNavigationBars(false);
     }
 }

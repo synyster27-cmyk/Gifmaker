@@ -176,6 +176,8 @@
       quality: qualityToSampler(state.compressQ),
       colorLevels: qualityToColorLevels(state.compressQ),
       textAnim: state.textAnim || 'none',
+      motion: state.motion || 'none',
+      overlay: Object.assign({ type: 'none', size: 100, x: 50, y: 50 }, state.overlay),
       texts: state.texts.map(function (L) { return Object.assign({}, L); })
     };
   }
@@ -337,7 +339,9 @@
       x: clampInt(o.x, 0, 100, 50),
       y: clampInt(o.y, 0, 100, 88),
       start: ms(o.start),
-      end: ms(o.end)
+      end: ms(o.end),
+      x2: o.x2 == null ? null : clampInt(o.x2, 0, 100, 50),    // where a moving caption finishes
+      y2: o.y2 == null ? null : clampInt(o.y2, 0, 100, 50)
     };
     if (L.start == null || L.end == null) { L.start = null; L.end = null; }
     else if (L.end < L.start + 100) L.end = L.start + 100;
@@ -442,6 +446,67 @@
     return cum;
   }
 
+  /** Animated overlay. Everything is driven by loop position 0..1, so the GIF loops without a jump. */
+  function drawOverlay(ctx, w, h, s, time) {
+    var o = s.overlay;
+    if (!o || o.type === 'none') return;
+    var st = frameStarts(s), r = trimRange(), total = st[r.e + 1] - st[r.s] || 1;
+    var t = (time - st[r.s]) / total * Math.max(1, Math.round(total / 2000));
+    var u = Math.min(w, h) / 100;
+    var rnd = function (n) { var v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+    var cols = ['#ff3b6b', '#ffd23f', '#3bceac', '#4d96ff', '#b967ff', '#ff8c42'];
+    ctx.save();
+    ctx.translate(w * o.x / 100, h * o.y / 100);
+    ctx.scale(o.size / 100, o.size / 100);
+    ctx.translate(-w / 2, -h / 2);
+    var i, j, p;
+    if (o.type === 'spiral') {
+      ctx.translate(w / 2, h / 2); ctx.rotate(t * Math.PI / 2); ctx.globalAlpha *= 0.45;
+      var reachS = Math.hypot(w, h) / 2;
+      for (i = 0; i < 4; i++) {
+        ctx.strokeStyle = i % 2 ? '#000' : '#fff'; ctx.lineWidth = u * 5; ctx.beginPath();
+        for (j = 0; j <= 120; j++) {
+          var ang = i * Math.PI / 2 + j / 120 * Math.PI * 4;
+          ctx.lineTo(Math.cos(ang) * reachS * j / 120, Math.sin(ang) * reachS * j / 120);
+        }
+        ctx.stroke();
+      }
+    } else if (o.type === 'fireworks') {
+      for (i = 0; i < 5; i++) {
+        p = (t + i / 5) % 1;
+        var cx = w * (0.15 + 0.7 * rnd(i + 1)), cy = h * (0.15 + 0.45 * rnd(i + 20));
+        ctx.fillStyle = cols[i % cols.length];
+        if (p < 0.3) { ctx.fillRect(cx - u * 0.6, h - (h - cy) * p / 0.3, u * 1.2, u * 4); continue; }
+        var q = (p - 0.3) / 0.7, reach = u * 28 * (1 - Math.pow(1 - q, 3));
+        for (j = 0; j < 36; j++) {
+          var a = j / 36 * Math.PI * 2, d = reach * (j % 2 ? 1 : 0.65);
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d + u * 10 * q * q, u * 1.1 * (1 - q * 0.8), 0, 7);
+          ctx.fill();
+        }
+      }
+    } else {
+      var snow = o.type === 'snow';
+      for (i = 0; i < (snow ? 90 : 70); i++) {
+        p = (t * (rnd(i + 5) > 0.6 ? 2 : 1) + rnd(i)) % 1;
+        var x = w * rnd(i + 99) + Math.sin((p + rnd(i + 7)) * Math.PI * 2) * u * 4, y = p * (h + u * 10) - u * 5;
+        ctx.save();
+        ctx.translate(x, y);
+        if (snow) {
+          ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(90,120,170,.5)'; ctx.lineWidth = u * 0.25;
+          ctx.beginPath(); ctx.arc(0, 0, u * (0.6 + rnd(i + 3) * 1.2), 0, 7); ctx.fill(); ctx.stroke();
+        } else {
+          ctx.rotate((p * 3 + rnd(i + 3)) * Math.PI * 2);
+          ctx.scale(1, Math.cos((p * 5 + rnd(i)) * Math.PI * 2));
+          ctx.fillStyle = cols[i % cols.length];
+          ctx.fillRect(-u * 1.4, -u * 0.8, u * 2.8, u * 1.6);
+        }
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
   /** Paint one finished output frame (background + image + filter + text). */
   function drawComposite(ctx, frame, w, h, s, timeMs) {
     var src = frame.source;
@@ -483,16 +548,35 @@
 
     var useCssFilter = SUPPORTS_CTX_FILTER && s.filter !== 'none';
     if (useCssFilter) ctx.filter = CSS_FILTERS[s.filter](s);
-    ctx.drawImage(src, sx, sy, srcW, srcH, dx, dy, dw, dh);
+    var put = function (k, ox, oy) {      // k scales about the canvas centre
+      ctx.drawImage(src, sx, sy, srcW, srcH, logicalW / 2 + (dx - logicalW / 2) * k + ox, logicalH / 2 + (dy - logicalH / 2) * k + oy, dw * k, dh * k);
+    };
+    if (s.motion && s.motion !== 'none') {
+      var st = frameStarts(s), r = trimRange(), total = st[r.e + 1] - st[r.s] || 1;
+      var ph = (((timeMs || 0) - st[r.s]) / total * Math.max(1, Math.round(total / 2000))) % 1;
+      if (s.motion === 'zoom') {         // picture inside picture, each half the size: endless zoom
+        for (var n = 0; n < 6; n++) put(Math.pow(2, ph - n), 0, 0);
+      } else {                           // shake
+        put(1.08, Math.sin(ph * Math.PI * 16) * logicalW * 0.025, Math.cos(ph * Math.PI * 12) * logicalH * 0.025);
+      }
+    } else put(1, 0, 0);
     if (useCssFilter) ctx.filter = 'none';
 
     if (!SUPPORTS_CTX_FILTER && s.filter !== 'none') {
       applyPixelFilter(ctx, { x: dx, y: dy, w: dw, h: dh }, s);
     }
 
+    drawOverlay(ctx, logicalW, logicalH, s, timeMs || 0);
+
     s.texts.forEach(function (L) {
       if (!layerVisibleAt(L, timeMs || 0)) return;
       ctx.save();
+      if (L.x2 != null || L.y2 != null) {      // two keyframes: glide from (x, y) to (x2, y2)
+        var st = frameStarts(s), r = trimRange();
+        var a = L.start == null ? st[r.s] : L.start, z = L.end == null ? st[r.e] : L.end - (st[r.e + 1] - st[r.e]);
+        var k = z > a ? Math.max(0, Math.min(1, ((timeMs || 0) - a) / (z - a))) : 0;
+        L = Object.assign({}, L, { x: L.x + ((L.x2 == null ? L.x : L.x2) - L.x) * k, y: L.y + ((L.y2 == null ? L.y : L.y2) - L.y) * k });
+      }
       if (s.textAnim && s.textAnim !== 'none') animateText(ctx, logicalW, logicalH, L, s, timeMs || 0);
       drawText(ctx, logicalW, logicalH, L);
       ctx.restore();
@@ -1689,6 +1773,14 @@
 
   /** Browsers download the file; the Android app hands it to the share sheet. */
   async function deliverBlob(blob, name, kind) {
+    var gallery = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.GallerySaver;
+    if (isNative() && gallery && /\.(mp4|webm|jpe?g|png)$/i.test(name)) {
+      try {
+        await gallery.save({ data: await blobToBase64(blob), name: name });
+        toast(kind + ' saved to your gallery (GIF Studio folder).', 'ok');
+        return;
+      } catch (e) { toast('Could not save to gallery, opening share instead.', 'warn'); }
+    }
     if (isNative()) { await saveNative(blob, name, kind); return; }
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -2065,6 +2157,7 @@
     return 'rgb(' + l[1] + ',' + l[2] + ',' + l[3] + ')';
   }
   var TICK_COLORS = [[0, 205, 78, 190], [4, 132, 92, 236], [10, 108, 103, 240], [22, 214, 211, 242]];
+  var TICK_COLORS_RETRO = [[0, 200, 57, 28], [4, 232, 150, 40], [10, 29, 138, 138], [22, 201, 183, 135]];
 
   /** Ruler look: ticks grow and turn from lavender to violet/magenta the closer they are to the thumb. */
   function paintRuler(slider, input) {
@@ -2078,7 +2171,7 @@
       var d = Math.abs(k / (CMP_TICKS - 1) - t) * (CMP_TICKS - 1);
       var tick = box.children[k];
       tick.style.height = Math.round(11 + 19 * Math.exp(-d / 8)) + 'px';
-      tick.style.background = lerpColor(TICK_COLORS, d);
+      tick.style.background = lerpColor(document.documentElement.getAttribute('data-theme') === 'retro' ? TICK_COLORS_RETRO : TICK_COLORS, d);
     }
   }
 
@@ -2259,6 +2352,7 @@
     el.tsOpacity.value = alpha;
     var base = hex || '#000000';
     el.tsOpacityFill.style.background = 'linear-gradient(90deg, ' + rgba(base, 0) + ', ' + rgba(base, 100) + ')';
+    if (el.paintSwatch) el.paintSwatch(hex);
     Array.prototype.forEach.call(el.tsSwatches.children, function (sw) {
       var c = sw.getAttribute('data-c');
       var on = !!hex && c !== 'rainbow' && c.toLowerCase() === hex.toLowerCase();
@@ -2268,6 +2362,7 @@
   }
 
   function tsShowTab(tab) {
+    if (el.colorPop) el.colorPop.classList.add('hidden');
     ts.tab = tab;
     Array.prototype.forEach.call(el.textSheet.querySelectorAll('.ts-tabs button'), function (b) {
       b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === tab));
@@ -2339,11 +2434,11 @@
     document.body.classList.add('sheet-open');
     showModal(el.textSheet);
     var panel = el.previewCanvas.closest('.panel');
-    panel.classList.add('sheet-target');
+    if (panel) panel.classList.add('sheet-target');
     document.body.style.paddingBottom = 'calc(' + el.textSheet.offsetHeight + 'px + env(safe-area-inset-bottom))';
     tsShowTab(ts.tab);
     document.body.style.paddingBottom = 'calc(' + el.textSheet.offsetHeight + 'px + env(safe-area-inset-bottom))';
-    panel.scrollIntoView({ block: 'start' });
+    if (panel) panel.scrollIntoView({ block: 'start' });
     if (opts.focusText) setTimeout(function () { el.tsText.focus(); }, 80);
   }
 
@@ -2457,6 +2552,57 @@
       var patch = {};
       patch[TS_TARGET[ts.tab].a] = +el.tsOpacity.value;
       setField(patch);
+    });
+
+    var $ = function (id) { return document.getElementById(id); };
+    // One swatch per colour tab; the full choice lives in a popup.
+    var pop = document.createElement('div'); pop.id = 'colorPop'; pop.className = 'hidden';
+    pop.innerHTML = '<div><h3></h3><input id="cpHue" type="range" min="0" max="359" value="0" aria-label="Colour">' +
+      '<input id="cpShade" type="range" min="0" max="100" value="50" aria-label="Light to dark"><button type="button" id="colorDone">Done</button></div>';
+    document.body.appendChild(pop); el.colorPop = pop;
+    var card = pop.firstChild, done = card.lastChild, hue = card.querySelector('#cpHue'), shade = card.querySelector('#cpShade');
+    card.insertBefore(el.tsSwatches, hue); card.insertBefore($('tsOpacityWrap'), done);
+    var names = { color: 'Text colour', stroke: 'Outline colour', fill: 'Background colour' }, chips = [];
+    Object.keys(names).forEach(function (tab) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'cp-row';
+      b.innerHTML = '<i></i><span>' + names[tab] + '</span>';
+      b.addEventListener('click', function () {
+        el.tsText.blur(); card.querySelector('h3').textContent = names[tab]; pop.classList.remove('hidden'); tsSync();
+      });
+      var pane = el.textSheet.querySelector('.ts-pane[data-pane="' + tab + '"]');
+      pane.insertBefore(b, pane.firstChild); chips.push(b.firstChild);
+    });
+    el.paintSwatch = function (hex) {
+      chips.forEach(function (c) { c.style.background = hex || 'transparent'; });
+      shade.style.background = 'linear-gradient(90deg,#fff,hsl(' + hue.value + ',100%,50%),#000)';
+    };
+    function mix() {
+      if (!ts || !TS_TARGET[ts.tab]) return;
+      var y = shade.value / 100, patch = {};
+      patch[TS_TARGET[ts.tab].c] = hsvToHex(+hue.value, y < 0.5 ? y * 2 : 1, y < 0.5 ? 1 : 1 - (y - 0.5) * 2);
+      setField(patch); tsSync(); markChanged();
+    }
+    hue.addEventListener('input', mix); shade.addEventListener('input', mix);
+    el.tsSwatches.addEventListener('click', function () { tsSync(); });
+    done.addEventListener('click', function () { pop.classList.add('hidden'); });
+    pop.addEventListener('click', function (e) { if (e.target === pop) pop.classList.add('hidden'); });
+    [el.tsOk, el.tsCancel].forEach(function (b) { b.addEventListener('click', function () { pop.classList.add('hidden'); }); });
+
+    // Words under the icons, so the tabs and sliders explain themselves.
+    var tabs = { recent: 'Recent', color: 'Text', stroke: 'Outline', fill: 'Background', font: 'Font' };
+    Array.prototype.forEach.call(el.textSheet.querySelectorAll('.ts-tabs button'), function (b) {
+      var s = document.createElement('small'); s.textContent = tabs[b.getAttribute('data-tab')] || ''; b.appendChild(s);
+    });
+    [['tsLetterSlider', 'Letter spacing'], ['tsLineSlider', 'Line spacing'], ['tsStrokeWSlider', 'Outline width'], ['tsPadSlider', 'Padding'], ['tsSizeSlider', 'Text size']].forEach(function (p) {
+      var s = document.createElement('small'); s.className = 'cp-cap'; s.textContent = p[1];
+      $(p[0]).parentNode.insertAdjacentElement('beforebegin', s);
+    });
+
+    // With the keyboard up, show only the text box.
+    var tallest = window.innerHeight;
+    window.addEventListener('resize', function () {
+      tallest = Math.max(tallest, window.innerHeight);
+      el.textSheet.classList.toggle('typing', window.innerHeight < tallest * 0.75);
     });
 
     var picking = false;
@@ -2584,6 +2730,10 @@
     el.brightness.value = clampInt(m.brightness, 50, 200, 130);
     el.brightnessLabel.textContent = el.brightness.value + '%';
     el.brightnessWrap.classList.toggle('hidden', state.filter !== 'brightness');
+
+    state.overlay = Object.assign({ type: 'none', size: 100, x: 50, y: 50 }, m.overlay);
+
+    state.motion = m.motion || 'none';
 
     var src = settings || {};
     var arr = Array.isArray(src.texts) ? src.texts : (src.text ? [src.text] : d.settings.texts);   // src.text = projects saved before text layers
@@ -3194,6 +3344,43 @@
 
   /* --------------------------------------------------------------- editor */
   var edSync = null, edHead = null;
+  async function exportExtra(button, kind) {
+    if (!state.frames.length || state.exporting) return;
+    var label = button.textContent;
+    var s = getSettings();
+    if (kind === 'gif' && s.bgTransparent) return toast('Optimized GIF needs a solid background. Use APNG for transparency.', 'warn');
+    stop(); state.exporting = true; button.disabled = true;
+    try {
+      var starts = frameStarts(s), order = playOrder(s.direction), canvas = document.createElement('canvas');
+      var loops = s.loopMode === 'infinite' ? 0 : Math.max(1, s.loopCount), frames = [], delays = [], prev = null;
+      if (s.w * s.h * order.length > 40e6) throw new Error('Too large for this phone. Lower the size or trim some frames.');
+      for (var i = 0; i < order.length; i++) {
+        button.textContent = 'Preparing ' + (i + 1) + '/' + order.length;
+        await new Promise(function (ok) { setTimeout(ok, 0); });
+        paintFrame(canvas, order[i], s, starts, false);
+        var d = canvas.getContext('2d').getImageData(0, 0, s.w, s.h).data, delay = Math.round(frameDelay(state.frames[order[i]], s));
+        if (kind === 'gif') { frames.push(d); delays.push(delay); continue; }
+        var x0 = s.w, y0 = s.h, x1 = 0, y1 = 0, now = new Uint32Array(d.buffer);
+        for (var p = 0; p < now.length; p++) {
+          if (prev && prev[p] === now[p]) continue;
+          var x = p % s.w, y = p / s.w | 0;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        if (x0 > x1) x0 = y0 = x1 = y1 = 0;
+        prev = now;
+        var part = document.createElement('canvas'); part.width = x1 - x0 + 1; part.height = y1 - y0 + 1;
+        part.getContext('2d').drawImage(canvas, x0, y0, part.width, part.height, 0, 0, part.width, part.height);
+        var blob = await new Promise(function (ok) { part.toBlob(ok, 'image/png'); });
+        frames.push({ png: new Uint8Array(await blob.arrayBuffer()), x: x0, y: y0, w: part.width, h: part.height, delay: delay });
+      }
+      button.textContent = 'Encoding…';
+      await new Promise(function (ok) { setTimeout(ok, 30); });
+      if (kind === 'gif') await deliverBlob(new Blob([Optimizer.gif(frames, s.w, s.h, delays, loops, Math.round((100 - s.compressQ) / 4))], { type: 'image/gif' }), 'animation-' + Date.now() + '.gif', 'GIF');
+      else await deliverBlob(new Blob(Optimizer.apng(frames, loops), { type: 'image/png' }), 'animation-' + Date.now() + '.png', 'APNG');
+    } catch (e) { toast('Export failed: ' + (e.message || e), 'error', 6000); }
+    state.exporting = false; button.disabled = false; button.textContent = label;
+  }
+
   async function exportWebp(button) {
     if (!state.frames.length || state.exporting) return;
     stop(); state.exporting = true; button.disabled = true;
@@ -3230,6 +3417,80 @@
     state.exporting = false; button.disabled = false; button.textContent = 'Export animated WebP';
   }
 
+  /* ---- Settings: gear button (far right of the Home and Editor headers) + popup with a Themes picker ---- */
+  var THEME_KEY = 'gifstudio.theme';
+  var THEMES = [
+    { id: 'default', name: 'Default', hint: 'Soft pastel colours', meta: null },
+    { id: 'village', name: 'Village', hint: 'Fantasy game: wood, gold and chunky buttons', meta: '#4f8a2b' },
+    { id: 'retro', name: 'Retro', hint: 'Cream paper, chunky outlines, monospace type', meta: '#f3e6c4' }
+  ];
+  var GEAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+
+  function savedTheme() {
+    var id = 'default';
+    try { id = localStorage.getItem(THEME_KEY) || 'default'; } catch (e) { /* storage unavailable: use default */ }
+    return THEMES.some(function (t) { return t.id === id; }) ? id : 'default';
+  }
+  function applyTheme(id, persist) {
+    var root = document.documentElement, meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && !meta.hasAttribute('data-base')) meta.setAttribute('data-base', meta.getAttribute('content'));
+    var theme = THEMES.filter(function (t) { return t.id === id; })[0] || THEMES[0];
+    if (theme.id === 'default') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme.id);
+    if (meta) meta.setAttribute('content', theme.meta || meta.getAttribute('data-base'));
+    if (persist) { try { localStorage.setItem(THEME_KEY, theme.id); } catch (e) { /* not persisted this time */ } }
+    return theme.id;
+  }
+
+  function bindSettings(homeHead, editorHeader) {
+    var current = applyTheme(savedTheme(), false), opener = null;
+    var pop = document.createElement('div');
+    pop.id = 'settingsPop'; pop.className = 'hidden';
+    pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-modal', 'true'); pop.setAttribute('aria-labelledby', 'stTitle');
+    pop.innerHTML = '<div class="st-backdrop"></div><div class="st-card">' +
+      '<div class="st-head"><h2 id="stTitle">Settings</h2><button type="button" id="stClose" aria-label="Close settings">&#10005;</button></div>' +
+      '<section><h3 class="st-sec">Themes</h3><div class="st-themes" role="radiogroup" aria-label="Themes"></div></section></div>';
+    document.body.appendChild(pop);
+    var list = pop.querySelector('.st-themes');
+    THEMES.forEach(function (t) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('data-theme-id', t.id);
+      b.innerHTML = '<span class="st-sw st-sw-' + t.id + '" aria-hidden="true"><i></i><i></i><i></i></span>' +
+        '<span class="st-txt"><b>' + t.name + '</b><small>' + t.hint + '</small></span><span class="st-tick" aria-hidden="true"></span>';
+      b.addEventListener('click', function () { current = applyTheme(t.id, true); mark(); });
+      list.appendChild(b);
+    });
+    function mark() {
+      Array.prototype.forEach.call(list.children, function (b) {
+        var on = b.getAttribute('data-theme-id') === current;
+        b.setAttribute('aria-checked', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
+      });
+    }
+    function openPop(from) {
+      opener = from || null; mark(); pop.classList.remove('hidden');
+      var on = list.querySelector('[aria-checked="true"]'); if (on) on.focus();
+    }
+    function closePop() { pop.classList.add('hidden'); if (opener && opener.focus) opener.focus(); opener = null; }
+    pop.querySelector('#stClose').addEventListener('click', closePop);
+    pop.querySelector('.st-backdrop').addEventListener('click', closePop);
+    document.addEventListener('keydown', function (e) {
+      if (pop.classList.contains('hidden')) return;
+      if (e.key === 'Escape') return closePop();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        var i = THEMES.map(function (t) { return t.id; }).indexOf(current), d = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : -1;
+        current = applyTheme(THEMES[(i + d + THEMES.length) % THEMES.length].id, true); mark();
+        list.querySelector('[aria-checked="true"]').focus();
+      }
+    });
+    [homeHead, editorHeader].forEach(function (bar) {
+      var g = document.createElement('button');
+      g.type = 'button'; g.className = 'gear-btn'; g.setAttribute('aria-label', 'Settings'); g.setAttribute('aria-haspopup', 'dialog');
+      g.innerHTML = GEAR_SVG;
+      g.addEventListener('click', function () { openPop(g); });
+      bar.appendChild(g);
+    });
+  }
+
   function bindEditor() {
     var $ = function (id) { return document.getElementById(id); };
     var root = document.createElement('div'); root.id = 'ed';
@@ -3246,7 +3507,9 @@
     var speed = $('speedRulerWrap'), size = $('toolResizePanel'), manage = $('managePanel');
     [manage, speed, size].forEach(function (n) { ctx.appendChild(n); });
 
+    var videoMark = null;
     function show(on) {
+      videoMark = on ? null : state.nextId;
       root.classList.toggle('hidden', !on); back.classList.toggle('hidden', on);
       document.body.classList.toggle('ed-on', on);
     }
@@ -3271,35 +3534,332 @@
 
     var past = [], future = [], last = null, timer = 0, sig = '';
     bindTools();
+    var cfg = document.createElement('div'); cfg.id = 'cfgSheet'; cfg.className = 'hidden';
+    cfg.innerHTML = '<header><b></b><button type="button" id="cfgClose">Done</button></header><div></div>';
+    document.body.appendChild(cfg);
+    var groups = [['Playback', el.outW, 'rotate'], ['Filters', $('filterGroup'), 'spark'], ['Layers', $('textLayers'), 'text']].map(function (g) {
+      var panel = g[1].closest('.panel'); cfg.lastChild.appendChild(panel);
+      var tab = document.createElement('button'); tab.textContent = g[0];
+      tab.addEventListener('click', function () {
+        stop(); cfg.querySelector('b').textContent = g[0] === 'Layers' ? 'Text layers and timing' : g[0];
+        groups.forEach(function (o) { o.hidden = o !== panel; });
+        cfg.classList.remove('hidden'); document.body.classList.add('cfg-open'); drawCurrentFrame();
+      });
+      nav.insertBefore(tab, nav.lastChild);
+      return panel;
+    });
+    $('cfgClose').addEventListener('click', function () { cfg.classList.add('hidden'); document.body.classList.remove('cfg-open'); });
+    var mm = document.createElement('div'); mm.id = 'memeSheet'; mm.className = 'hidden';
+    mm.innerHTML = '<header><button type="button" id="mmCancel" aria-label="Cancel">✕</button><b>Meme Maker</b><button type="button" id="mmOk" aria-label="Apply">✓</button></header>' +
+      '<div class="mm-stage"><canvas></canvas></div><div class="mm-form">' +
+      '<input id="mmTop" type="text" maxlength="160" placeholder="Top caption"><input id="mmBottom" type="text" maxlength="160" placeholder="Bottom caption">' +
+      '<div class="mm-row"><label>Font<select id="mmFont"></select></label><button type="button" id="mmSwatch" aria-label="Text colour">A</button>' +
+      '<label class="mm-tick"><input id="mmOutline" type="checkbox"> Outline</label></div>' +
+      '<div class="mm-row"><label class="mm-tick"><input id="mmAuto" type="checkbox" checked> Auto text size</label><input id="mmText" type="range" min="4" max="25" value="10" aria-label="Text size" hidden></div>' +
+      '<div class="mm-row"><label>Space<select id="mmWhere"><option value="">Fit captions</option><option value="t">Top</option><option value="b">Bottom</option><option value="tb">Top and bottom</option></select></label>' +
+      '<label>Colour<select id="mmColour"><option value="#ffffff">White</option><option value="#000000">Black</option><option value="custom">Custom</option></select></label>' +
+      '<input id="mmPick" type="color" value="#6b63f2" aria-label="Custom colour" hidden></div>' +
+      '<div class="mm-row mm-size" hidden><label>Bar size<select id="mmPreset"><option>10</option><option>15</option><option selected>25</option><option>35</option><option>50</option><option value="custom">Custom</option></select></label>' +
+      '<input id="mmPct" type="range" min="5" max="100" value="25" aria-label="Custom size"><b id="mmPctVal">25%</b></div></div>';
+    document.body.appendChild(mm);
+    var textColour = '';                        // '' = black or white to contrast with the bar
+    Object.keys(TEXT_FONTS).forEach(function (k) { $('mmFont').add(new Option(TEXT_FONTS[k].label, k)); });
+    var mp = document.createElement('div'); mp.id = 'mmPop'; mp.className = 'hidden';
+    mp.innerHTML = '<div><b>Text colour</b><div class="mm-sw"></div><input id="mmHue" type="range" min="0" max="359" aria-label="Colour">' +
+      '<button type="button" id="mmPopDone">Done</button></div>';
+    document.body.appendChild(mp);
+    function setTextColour(v) {
+      textColour = v; $('mmSwatch').style.background = v || 'linear-gradient(135deg,#fff 50%,#000 50%)';
+    }
+    ['', '#ffffff', '#000000'].concat(SWATCHES.filter(function (v) { return v !== 'rainbow' && !/^#(fff|ffffff|000|000000)$/i.test(v); })).forEach(function (v) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = v ? '' : 'Auto'; b.style.background = v || '#eee';
+      b.setAttribute('aria-label', v || 'Automatic');
+      b.addEventListener('click', function () { setTextColour(v); memePreview(); });
+      mp.querySelector('.mm-sw').appendChild(b);
+    });
+    $('mmHue').addEventListener('input', function () { setTextColour(hsvToHex(+this.value, 1, 1)); memePreview(); });
+    $('mmSwatch').addEventListener('click', function () { document.activeElement.blur(); mp.classList.remove('hidden'); });
+    $('mmPopDone').addEventListener('click', function () { mp.classList.add('hidden'); });
+    // Returns a new canvas: caption bar, untouched picture, caption bar.
+    function compose(src) {
+      var w = src.width, out = document.createElement('canvas'), c = out.getContext('2d');
+      var font = function (px) { return 'bold ' + px + 'px ' + TEXT_FONTS[$('mmFont').value].stack; };
+      var auto = $('mmAuto').checked;
+      function fit(text, fixed) {
+        text = text.trim();
+        var px = Math.round(w * (auto ? 0.11 : $('mmText').value / 100)), min = Math.max(12, Math.round(w * 0.055)), lines = [];
+        if (!text) return { lines: lines, px: px, h: fixed };
+        for (;;) {
+          c.font = font(px); lines = [''];
+          text.split(/\s+/).forEach(function (word) {
+            var i = lines.length - 1, next = lines[i] ? lines[i] + ' ' + word : word;
+            if (c.measureText(next).width <= w * 0.94) { lines[i] = next; return; }
+            if (lines[i]) lines.push('');
+            Array.from(word).forEach(function (ch) {          // split a word wider than the picture
+              var j = lines.length - 1;
+              if (lines[j] && c.measureText(lines[j] + ch).width > w * 0.94) lines.push(ch); else lines[j] += ch;
+            });
+          });
+          var tall = fixed && lines.length * px * 1.2 + px * 0.5 > fixed;
+          if (!auto || (lines.length <= 3 && !tall) || px <= min) break;
+          px = Math.max(min, Math.floor(px * 0.9));
+        }
+        return { lines: lines, px: px, h: Math.max(fixed, Math.round(lines.length * px * 1.2 + px * 0.5)) };
+      }
+      var where = $('mmWhere').value, space = Math.round(src.height * $('mmPct').value / 100);
+      var top = fit($('mmTop').value, where.indexOf('t') >= 0 ? space : 0), bottom = fit($('mmBottom').value, where.indexOf('b') >= 0 ? space : 0);
+      out.width = w; out.height = top.h + src.height + bottom.h;
+      var bar = $('mmColour').value === 'custom' ? $('mmPick').value : $('mmColour').value;
+      var n = parseInt(bar.slice(1), 16), dark = (n >> 16) * 0.299 + (n >> 8 & 255) * 0.587 + (n & 255) * 0.114 < 150;
+      c.fillStyle = bar; c.fillRect(0, 0, w, top.h); c.fillRect(0, top.h + src.height, w, bottom.h);
+      c.drawImage(src, 0, top.h);
+      var ink = textColour || (dark ? '#ffffff' : '#000000'), v = parseInt(ink.slice(1), 16);
+      var edge = (v >> 16) * 0.299 + (v >> 8 & 255) * 0.587 + (v & 255) * 0.114 < 128 ? '#ffffff' : '#000000';
+      c.fillStyle = ink; c.strokeStyle = edge; c.lineJoin = 'round'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      [[top, 0], [bottom, top.h + src.height]].forEach(function (p) {
+        var b = p[0]; c.font = font(b.px);
+        if ($('mmOutline').checked) { c.lineWidth = b.px * 0.16; b.lines.forEach(function (line, i) { c.strokeText(line, w / 2, p[1] + (b.h - b.lines.length * b.px * 1.2) / 2 + b.px * 1.2 * (i + 0.5)); }); }
+        b.lines.forEach(function (line, i) { c.fillText(line, w / 2, p[1] + (b.h - b.lines.length * b.px * 1.2) / 2 + b.px * 1.2 * (i + 0.5)); });
+      });
+      return out;
+    }
+    function memePreview() {
+      var made = compose(state.frames[state.currentIdx].source), view = mm.querySelector('canvas');
+      view.width = made.width; view.height = made.height; view.getContext('2d').drawImage(made, 0, 0);
+    }
+    function openMeme() {
+      if (!state.frames.length) return toast('Add some frames first.', 'warn');
+      stop(); $('mmTop').value = $('mmBottom').value = ''; $('mmWhere').value = ''; $('mmColour').value = '#ffffff'; $('mmPreset').value = '25'; $('mmPct').value = 25; $('mmFont').value = 'impact'; $('mmOutline').checked = false; $('mmAuto').checked = true; $('mmText').value = 10; setTextColour(''); syncSpace();
+      mm.classList.remove('hidden'); memePreview();
+    }
+    function syncSpace() {
+      $('mmPick').hidden = $('mmColour').value !== 'custom';
+      mm.querySelector('.mm-size').hidden = !$('mmWhere').value;
+      $('mmPct').hidden = $('mmPreset').value !== 'custom';
+      $('mmText').hidden = $('mmAuto').checked;
+      $('mmPctVal').textContent = $('mmPct').value + '%';
+    }
+    mm.querySelector('.mm-form').addEventListener('input', function (e) {
+      if (e.target.id === 'mmPreset' && e.target.value !== 'custom') $('mmPct').value = e.target.value;
+      syncSpace(); memePreview();
+    });
+    $('mmCancel').addEventListener('click', function () { mm.classList.add('hidden'); });
+    $('mmOk').addEventListener('click', function () {
+      mm.classList.add('hidden');
+      if (!($('mmTop').value.trim() || $('mmBottom').value.trim() || $('mmWhere').value)) return;
+      var done = new Map();
+      clearTimeout(timer); record();
+      state.frames = state.frames.map(function (f) {
+        var made = done.get(f.source);
+        if (!made) {
+          var out = compose(f.source);
+          made = { source: out, srcId: newSrcId(), thumb: makeThumb(out, f.alpha) };
+          done.set(f.source, made);
+        }
+        return Object.assign({}, f, made, { id: state.nextId++ });
+      });
+      autoSizeFrom(state.frames[0].source); sig = ''; afterFramesChanged(); record();
+    });
+    var memeTab = document.createElement('button'); memeTab.textContent = 'Meme';
+    memeTab.addEventListener('click', openMeme); nav.insertBefore(memeTab, nav.children[1]);
+    var ex = document.createElement('div'); ex.id = 'exportScreen'; ex.className = 'hidden';
+    ex.innerHTML = '<header><button type="button" id="exClose" aria-label="Back to editor">‹</button><b>Save your creation</b></header>' +
+      '<div class="ex-body"><canvas></canvas><p class="ex-info"></p><p>Choose what you want to save:</p><div class="ex-list"></div>' +
+      '<p class="ex-status" role="status"></p><div class="ex-out"></div></div>';
+    document.body.appendChild(ex);
+    var exList = ex.querySelector('.ex-list'), exStatus = ex.querySelector('.ex-status'), hidden = document.createElement('button');
+    function option(kind, title, help, fn) {
+      var b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-k', kind);
+      b.innerHTML = '<b>' + title + '</b><span>' + help + '</span>';
+      b.addEventListener('click', function () {
+        if (state.exporting) return toast('Please wait for the current export to finish.', 'warn');
+        stop(); el.resultPanel.classList.add('hidden'); exStatus.textContent = ''; fn();
+        ex.querySelector('.ex-out').scrollIntoView({ behavior: 'smooth' });
+      });
+      exList.appendChild(b);
+    }
+    option('gif', 'GIF', 'Moving picture. Works almost everywhere. Best for memes.', function () { el.btnGenerate.click(); });
+    option('video', 'Video (MP4)', 'For posting as a video. Takes as long as the clip plays.', function () { el.btnVideo.click(); });
+    option('webp', 'WebP', 'Moving picture, often smaller. Some apps can’t open it.', function () { exportWebp(hidden); });
+    option('images', 'All frames as pictures', 'Every frame as a separate JPG or PNG picture.', function () { saveAllPictures(); });
+    option('frame', 'This frame only', 'One photo of the frame shown above.', function () { el.btnFrame.click(); });
+    new MutationObserver(function () { exStatus.textContent = /Encoding/.test(hidden.textContent) ? hidden.textContent : ''; })
+      .observe(hidden, { childList: true });
+    var out = ex.querySelector('.ex-out');
+    async function saveAllPictures() {
+      var gallery = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.GallerySaver;
+      if (!(isNative() && gallery)) { el.btnZip.click(); return; }
+      var s = getSettings(), starts = frameStarts(s), r = trimRange(), canvas = document.createElement('canvas');
+      var jpg = el.imgFormat.value === 'jpeg', stamp = 'gif-' + Date.now() + '-';
+      state.exporting = true;
+      try {
+        for (var i = r.s; i <= r.e; i++) {
+          exStatus.textContent = 'Saving picture ' + (i - r.s + 1) + ' of ' + (r.e - r.s + 1);
+          paintFrame(canvas, i, s, starts, jpg);
+          var blob = await new Promise(function (ok) { canvas.toBlob(ok, jpg ? 'image/jpeg' : 'image/png', 0.92); });
+          await gallery.save({ data: await blobToBase64(blob), name: stamp + String(i + 1).padStart(3, '0') + (jpg ? '.jpg' : '.png') });
+        }
+        exStatus.textContent = 'Saved ' + (r.e - r.s + 1) + ' pictures to your gallery (GIF Studio folder).';
+      } catch (e) { exStatus.textContent = 'Could not save: ' + (e.message || e); }
+      state.exporting = false;
+    }
+    out.appendChild(el.renderProgressWrap); out.appendChild(el.otherProgressWrap); out.appendChild(el.resultPanel);
+    function openExport(kind) {
+      if (!state.frames.length) return toast('Add some frames first.', 'warn');
+      stop(); drawCurrentFrame();
+      var view = ex.querySelector('canvas'), s = getSettings();
+      view.width = el.previewCanvas.width; view.height = el.previewCanvas.height;
+      view.getContext('2d').drawImage(el.previewCanvas, 0, 0);
+      var r = trimRange();
+      ex.querySelector('.ex-info').textContent = (r.e - r.s + 1) + ' frames · ' + s.w + ' × ' + s.h + ' pixels';
+      el.resultPanel.classList.add('hidden'); exStatus.textContent = '';
+      Array.prototype.forEach.call(exList.children, function (b) { b.classList.toggle('on', b.getAttribute('data-k') === kind); });
+      var only = { video: ['video'], images: ['images', 'frame'] }[kind];
+      Array.prototype.forEach.call(exList.children, function (b) { b.hidden = !!only && only.indexOf(b.getAttribute('data-k')) < 0; });
+      ex.querySelector('header b').textContent = kind === 'video' ? 'GIF → Video' : kind === 'images' ? 'GIF → Pictures' : 'Save your creation';
+      if (kind === 'images') el.imgFormat.value = 'jpeg';
+      ex.classList.remove('hidden');
+      if (kind === 'video' && !state.exporting) exList.querySelector('[data-k=video]').click();   // convert straight away
+    }
+    $('exClose').addEventListener('click', function () { ex.classList.add('hidden'); });
     var anim = document.createElement('div'); anim.className = 'ed-anim hidden'; ctx.appendChild(anim);
     ['None', 'Fade', 'Bounce', 'Pulse', 'Slide'].forEach(function (name) {
       var b = document.createElement('button'); b.textContent = name; b.className = name === 'None' ? 'on' : '';
       b.addEventListener('click', function () {
         state.textAnim = name.toLowerCase();
         Array.prototype.forEach.call(anim.children, function (o) { o.classList.toggle('on', o === b); });
-        if (!state.texts.some(function (t) { return (t.text || '').trim(); })) toast('Add some text first with the Text tool.', 'warn');
+        if (!state.texts.some(function (t) { return (t.content || '').trim(); })) toast('Add some text first with the Text tool.', 'warn');
         refreshPreview(); markChanged();
       });
       anim.appendChild(b);
     });
+    var ov = document.createElement('div'); ov.id = 'ovPanel'; ov.className = 'hidden';
+    ov.innerHTML = '<div>' + ['None', 'Confetti', 'Snow', 'Fireworks', 'Spiral'].map(function (n) { return '<button data-ov="' + n.toLowerCase() + '">' + n + '</button>'; }).join('') + '</div>' +
+      [['size', 'Size', 20, 150], ['x', 'Left / right', 0, 100], ['y', 'Up / down', 0, 100]].map(function (v) { return '<label>' + v[1] + '<input type="range" data-k="' + v[0] + '" min="' + v[2] + '" max="' + v[3] + '"></label>'; }).join('') +
+      '<div>Motion: ' + [['none', 'Off'], ['zoom', 'Infinite zoom'], ['shake', 'Shake']].map(function (v) { return '<button data-mo="' + v[0] + '">' + v[1] + '</button>'; }).join('') + '</div>' +
+      '<div>Captions: <button data-cap="Wait for it…|BOOM! 💥">Wait for it</button><button data-cap="3|2|1|GO! 🎉">Countdown</button><button data-cap="Me:|Also me:">Me / Also me</button></div>' +
+      '<div>Delete frames: <button data-fr="half">Every 2nd</button><button data-fr="before">Before selected</button><button data-fr="after">After selected</button></div>' +
+      [['x2', 'Caption ends: left / right'], ['y2', 'Caption ends: up / down']].map(function (v) { return '<label>' + v[1] + '<input type="range" data-end="' + v[0] + '" min="0" max="100"></label>'; }).join('') +
+      '<div><button data-still>Stop caption moving</button></div>' +
+      '<button data-done>Done</button>';
+    document.body.appendChild(ov);
+    function ovSync() {
+      var o = getSettings().overlay;
+      Array.prototype.forEach.call(ov.querySelectorAll('[data-ov]'), function (b) { b.classList.toggle('on', b.getAttribute('data-ov') === o.type); });
+      Array.prototype.forEach.call(ov.querySelectorAll('[data-mo]'), function (b) { b.classList.toggle('on', b.getAttribute('data-mo') === getSettings().motion); });
+      Array.prototype.forEach.call(ov.querySelectorAll('[data-end]'), function (i) { var L = state.texts[state.selText], k = i.getAttribute('data-end'); i.value = L[k] == null ? L[k[0]] : L[k]; });
+      Array.prototype.forEach.call(ov.querySelectorAll('input[data-k]'), function (i) { i.value = o[i.getAttribute('data-k')]; });
+    }
+    ov.addEventListener('input', function (e) {
+      var end = e.target.getAttribute('data-end');
+      if (end) {
+        if (!state.texts[state.selText].content.trim()) return toast('Add or select a caption first.', 'warn');
+        state.texts[state.selText][end] = +e.target.value; refreshPreview(); return markChanged();
+      }
+      var o = getSettings().overlay; o[e.target.getAttribute('data-k')] = +e.target.value;
+      state.overlay = o; refreshPreview(); markChanged();
+    });
+    ov.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-done')) return ov.classList.add('hidden');
+      if (b.hasAttribute('data-still')) {
+        state.texts[state.selText].x2 = state.texts[state.selText].y2 = null;
+        ovSync(); refreshPreview(); return markChanged();
+      }
+      if (b.hasAttribute('data-fr')) {
+        var how = b.getAttribute('data-fr'), at = state.currentIdx, n = state.frames.length;
+        var left = state.frames.filter(function (f, i) { return how === 'half' ? i % 2 === 0 : how === 'before' ? i >= at : i <= at; });
+        if (left.length === n || !confirm('Delete ' + (n - left.length) + ' of ' + n + ' frames?')) return;
+        stop();
+        if (how === 'half') {             // kept frames take over the lost time, so speed stays the same
+          left = left.map(function (f, i) { var gone = state.frames[i * 2 + 1]; return f.delay == null || !gone ? f : Object.assign({}, f, { delay: f.delay + (gone.delay || 0) }); });
+          if (!state.usePerFrame) { el.delay.value = Math.min(1000, el.delay.value * 2); el.toolSpeed.value = el.delay.value; }
+        }
+        state.frames = left; state.trim = null; state.currentIdx = how === 'after' ? left.length - 1 : 0; state.seqPos = 0;
+        return afterFramesChanged();
+      }
+      if (state.frames.length === 1) {   // a still picture needs frames to move
+        var f = state.frames[0];
+        for (var i = 1; i < 20; i++) state.frames.push(Object.assign({}, f, { id: state.nextId++ }));
+        afterFramesChanged();
+      }
+      if (b.hasAttribute('data-ov')) {
+        var o = getSettings().overlay; o.type = b.getAttribute('data-ov'); state.overlay = o;
+      } else if (b.hasAttribute('data-mo')) {
+        state.motion = b.getAttribute('data-mo');
+      } else {
+        var parts = b.getAttribute('data-cap').split('|'), set = getSettings(), st = frameStarts(set), r = trimRange();
+        var from = st[r.s], step = (st[r.e + 1] - from) / parts.length;
+        var keep = state.texts.filter(function (L) { return L.content.trim(); });
+        if (keep.length + parts.length > MAX_TEXTS) return toast('Too many text layers. Delete some first.', 'warn');
+        state.texts = keep.concat(parts.map(function (text, i) {
+          return newLayer({ content: text, size: Math.round(set.h / 9), y: 85, start: from + i * step, end: from + (i + 1) * step });
+        }));
+        state.selText = keep.length; loadLayerIntoInputs(); renderLayerChips();
+      }
+      ovSync(); refreshPreview(); markChanged(); play();
+    });
+    var ovBtn = document.createElement('button'); ovBtn.textContent = 'Overlay';   // also holds frame and caption extras
+    ovBtn.addEventListener('click', function () {
+      if (!state.frames.length) return toast('Add some frames first.', 'warn');
+      ovSync(); ov.classList.remove('hidden');
+    });
+    setTimeout(function () { nav.insertBefore(ovBtn, nav.lastChild); });
     var webp = document.createElement('button');
     webp.type = 'button'; webp.className = 'btn btn-ghost w-full mt-2'; webp.textContent = 'Export animated WebP';
     webp.addEventListener('click', function () { exportWebp(webp); });
     el.btnGenerate.insertAdjacentElement('afterend', webp);
+    [['gif', 'Export optimized GIF'], ['apng', 'Export APNG']].forEach(function (v) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost w-full mt-2'; b.textContent = v[1];
+      b.addEventListener('click', function () { exportExtra(b, v[0]); });
+      webp.parentNode.insertBefore(b, webp.nextSibling);
+    });
+    /** Blur / pixelate / solid-cover one rectangle of a canvas (b is in that canvas' pixels). Used for the preview and for every frame. */
+    function applyCover(c, b, kind, strength) {
+      var cv = c.canvas, W = cv.width, H = cv.height;
+      var x = Math.max(0, Math.round(b.x)), y = Math.max(0, Math.round(b.y));
+      var w = Math.min(W - x, Math.round(b.w)), h = Math.min(H - y, Math.round(b.h));
+      if (w < 1 || h < 1) return;
+      var s = strength / 100, m = Math.min(W, H);
+      c.save();
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.filter = 'none';
+      if (kind === 'black' || kind === 'white') {
+        c.fillStyle = kind === 'black' ? '#000' : '#fff'; c.fillRect(x, y, w, h);
+      } else if (kind === 'pixel') {
+        var blk = Math.max(3, Math.round(m * (0.012 + s * 0.07)));
+        var t = document.createElement('canvas'); t.width = Math.max(1, Math.ceil(w / blk)); t.height = Math.max(1, Math.ceil(h / blk));
+        var tc = t.getContext('2d'); tc.imageSmoothingEnabled = true; tc.imageSmoothingQuality = 'high';
+        tc.drawImage(cv, x, y, w, h, 0, 0, t.width, t.height);
+        c.imageSmoothingEnabled = false; c.drawImage(t, 0, 0, t.width, t.height, x, y, w, h);
+      } else {
+        var r = Math.max(2, m * (0.01 + s * 0.06)), pad = Math.ceil(r * 3);
+        var big = document.createElement('canvas'); big.width = W + 2 * pad; big.height = H + 2 * pad;
+        var bc = big.getContext('2d');
+        bc.drawImage(cv, 0, 0, W, H, 0, 0, big.width, big.height);       // rough underlay so edges blur against real colours
+        bc.drawImage(cv, pad, pad);
+        var out = document.createElement('canvas'); out.width = big.width; out.height = big.height;
+        var oc = out.getContext('2d'); oc.filter = 'blur(' + r.toFixed(1) + 'px)'; oc.drawImage(big, 0, 0);
+        c.drawImage(out, x + pad, y + pad, w, h, x, y, w, h);
+      }
+      c.restore();
+    }
     function bindTools() {
       var fx = document.createElement('div'); fx.id = 'fxSheet'; fx.className = 'hidden';
       fx.innerHTML = '<header><button id="fxCancel" aria-label="Cancel">✕</button><b></b><button id="fxUndo" aria-label="Undo">↶</button><button id="fxRedo" aria-label="Redo">↷</button><button id="fxOk" aria-label="Apply">✓</button></header>' +
         '<div class="fx-stage"><canvas></canvas></div><div class="fx-bar"></div>' +
         '<div class="fx-pen"><div class="fx-row"><input class="fx-size" type="range" min="1" max="40" value="15" aria-label="Brush size"><span>15</span></div>' +
         '<div class="fx-row"><input class="fx-alpha" type="range" min="10" max="100" value="100" aria-label="Opacity"><button data-d="0" aria-label="Solid line">—</button><button data-d="1" aria-label="Dashed line">- -</button></div>' +
-        '<input class="fx-hue" type="range" min="0" max="999" value="0" aria-label="Colour"><nav><button data-t="pen">Pen</button><button data-t="erase">Eraser</button><button data-t="reset">Reset</button></nav></div>';
+        '<input class="fx-hue" type="range" min="0" max="999" value="0" aria-label="Colour"><nav><button data-t="pen">Pen</button><button data-t="pick">Eyedropper</button><button data-t="erase">Eraser</button><button data-t="reset">Reset</button></nav></div>';
       document.body.appendChild(fx);
       var view = fx.querySelector('canvas'), bar = fx.querySelector('.fx-bar'), layer = document.createElement('canvas');
-      var mode, base, box, from, color, sticker, filter;
+      var mode, base, box, from, color, sticker, filter, coverKind = 'blur';
+      var hintEl = document.createElement('p'); hintEl.className = 'fx-hint hidden'; fx.insertBefore(hintEl, bar);
       var adj = document.createElement('div'); adj.className = 'fx-adj'; fx.insertBefore(adj, bar);
       adj.innerHTML = '<label class="a-size">Size<input type="range" min="8" max="90" value="25"></label><button class="a-size">Delete</button>' +
-        '<label class="a-col">Contrast<input type="range" min="50" max="200" value="100"></label><label class="a-col">Saturation<input type="range" min="0" max="250" value="100"></label>';
-      var inputs = adj.querySelectorAll('input'), sizeAdj = inputs[0], conAdj = inputs[1], satAdj = inputs[2];
+        '<label class="a-col">Contrast<input type="range" min="50" max="200" value="100"></label><label class="a-col">Saturation<input type="range" min="0" max="250" value="100"></label>' +
+        '<label class="a-str">Strength<input type="range" min="1" max="100" value="50"></label>';
+      var inputs = adj.querySelectorAll('input'), sizeAdj = inputs[0], conAdj = inputs[1], satAdj = inputs[2], strAdj = inputs[3];
+      strAdj.addEventListener('input', function () { paint(); });
       var picked = null, grab = null, preset = 'none';
       function colour() {
         filter = ((preset === 'none' ? '' : preset + ' ') + (conAdj.value != 100 ? 'contrast(' + conAdj.value / 100 + ') ' : '') +
@@ -3309,6 +3869,7 @@
       conAdj.addEventListener('input', colour); satAdj.addEventListener('input', colour);
       sizeAdj.addEventListener('input', function () { if (picked && ops.indexOf(picked) >= 0) { picked.size = sizeAdj.value / 100; render(); } });
       adj.querySelector('button').addEventListener('click', function () { ops = ops.filter(function (o) { return o !== picked; }); picked = null; render(); });
+      var hold = null;
       var ops = [], redo = [], current = null, tool = 'pen', dashed = false;
       var pen = fx.querySelector('.fx-pen'), sizeIn = pen.querySelector('.fx-size'), alphaIn = pen.querySelector('.fx-alpha'), hue = pen.querySelector('.fx-hue');
       var stops = ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff0000', '#5d4037', '#ffffff', '#000000'];
@@ -3365,10 +3926,30 @@
         var c = view.getContext('2d');
         c.clearRect(0, 0, view.width, view.height);
         c.filter = filter; c.drawImage(base, 0, 0); c.filter = 'none';
+        if (mode === 'Cover' && box && box.w >= 1 && box.h >= 1) applyCover(c, box, coverKind, +strAdj.value);
         c.drawImage(layer, 0, 0);
+        if (mode === 'Cover' && box) {
+          var k = view.width / (view.clientWidth || view.width);
+          c.setLineDash([6 * k, 4 * k]); c.lineWidth = 3 * k; c.strokeStyle = '#000'; c.strokeRect(box.x, box.y, box.w, box.h);
+          c.lineWidth = 1.5 * k; c.strokeStyle = '#fff'; c.strokeRect(box.x, box.y, box.w, box.h); c.setLineDash([]);
+          c.fillStyle = '#f0518c';
+          for (var ci = 0; ci < 3; ci++) for (var cj = 0; cj < 3; cj++) {
+            if (ci !== 1 || cj !== 1) { c.beginPath(); c.arc(box.x + box.w * ci / 2, box.y + box.h * cj / 2, 8 * k, 0, 7); c.fill(); }
+          }
+        }
         if (mode === 'Crop' && box) {
-          c.strokeStyle = '#f0518c'; c.lineWidth = Math.max(2, view.width / 150);
-          c.strokeRect(box.x, box.y, box.w, box.h);
+          var u = view.width / (view.clientWidth || view.width), i, j;          // one screen pixel
+          var x = box.x, y = box.y, bw = box.w, bh = box.h;
+          c.fillStyle = 'rgba(0,0,0,.6)';
+          c.fillRect(0, 0, view.width, y); c.fillRect(0, y + bh, view.width, view.height - y - bh);
+          c.fillRect(0, y, x, bh); c.fillRect(x + bw, y, view.width - x - bw, bh);
+          c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = u;
+          for (i = 1; i < 3; i++) { c.strokeRect(x + bw * i / 3, y, 0, bh); c.strokeRect(x, y + bh * i / 3, bw, 0); }
+          c.strokeStyle = '#fff'; c.lineWidth = 2 * u; c.strokeRect(x, y, bw, bh);
+          c.fillStyle = '#f0518c';
+          for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) {
+            if (i !== 1 || j !== 1) { c.beginPath(); c.arc(x + bw * i / 2, y + bh * j / 2, 8 * u, 0, 7); c.fill(); }
+          }
         }
       }
       function choice(label, fn) {
@@ -3394,9 +3975,19 @@
         if (name === 'Stickers') ['😂', '😍', '😭', '😎', '🔥', '💯', '❤️', '👍', '🚀', '💀'].forEach(function (v) { choice(v, function () { sticker = v; }); });
         if (name === 'Effects') [['None', 'none'], ['Gray', 'grayscale(1)'], ['Sepia', 'sepia(1)'], ['Invert', 'invert(1)'], ['Vivid', 'saturate(2)'], ['Contrast', 'contrast(1.6)'], ['Blur', 'blur(3px)']].forEach(function (v) { choice(v[0], function () { preset = v[1]; colour(); }); });
         if (name === 'Crop') bar.textContent = 'Drag across the picture. Crop applies to every frame.';
+        hintEl.classList.toggle('hidden', name !== 'Cover');
+        if (name === 'Cover') {
+          hintEl.textContent = 'Drag on the picture to draw a box, drag the dots to resize. Then tap ✓ to cover it on every frame.';
+          coverKind = 'blur'; strAdj.value = 50;
+          [['Blur', 'blur'], ['Pixelate', 'pixel'], ['Black', 'black'], ['White', 'white']].forEach(function (v, i) {
+            var cb = choice(v[0], function () { coverKind = v[1]; }); if (i === 0) cb.classList.add('on');
+          });
+          box = { x: view.width * 0.25, y: view.height * 0.35, w: view.width * 0.5, h: view.height * 0.3 };
+        }
         picked = null; preset = 'none'; conAdj.value = satAdj.value = 100; sizeAdj.value = 25;
-        adj.classList.toggle('hidden', name !== 'Stickers' && name !== 'Effects');
-        Array.prototype.forEach.call(adj.children, function (n) { n.classList.toggle('hidden', !n.classList.contains(name === 'Stickers' ? 'a-size' : 'a-col')); });
+        adj.classList.toggle('hidden', name !== 'Stickers' && name !== 'Effects' && name !== 'Cover');
+        Array.prototype.forEach.call(adj.children, function (n) { n.classList.toggle('hidden', !n.classList.contains(name === 'Stickers' ? 'a-size' : name === 'Cover' ? 'a-str' : 'a-col')); });
+        if (name === 'Crop') { box = { x: 0, y: 0, w: view.width, h: view.height }; bar.textContent = 'Drag the pink dots to trim the edges. Drag inside to move. Then tap ✓.'; }
         fx.classList.remove('hidden'); render();
       }
       function point(e) {
@@ -3404,11 +3995,38 @@
         var clamp = function (v, max) { return Math.max(0, Math.min(max, v)); };
         return { x: clamp((e.clientX - r.left) * view.width / r.width, view.width), y: clamp((e.clientY - r.top) * view.height / r.height, view.height) };
       }
+      function eyedrop(p) {             // copy the colour under the finger (picture plus your marks)
+        var one = document.createElement('canvas'); one.width = one.height = 1;
+        var c = one.getContext('2d', { willReadFrequently: true });
+        var x = Math.min(view.width - 1, Math.floor(p.x)), y = Math.min(view.height - 1, Math.floor(p.y));
+        c.drawImage(base, x, y, 1, 1, 0, 0, 1, 1); c.drawImage(layer, x, y, 1, 1, 0, 0, 1, 1);
+        var d = c.getImageData(0, 0, 1, 1).data;
+        if (d[3]) { color = 'rgb(' + d[0] + ',' + d[1] + ',' + d[2] + ')'; penUi(); }
+      }
       function use(p) {
-        if (mode === 'Crop') box = { x: Math.min(from.x, p.x), y: Math.min(from.y, p.y), w: Math.abs(p.x - from.x), h: Math.abs(p.y - from.y) };
+        if ((mode === 'Draw' || mode === 'Eraser') && tool === 'pick') return eyedrop(p);
+        if (mode === 'Crop' || mode === 'Cover') {
+          if (!hold) return;
+          if (hold.create) {                                    // Cover: drawing a brand-new box
+            box = { x: Math.min(hold.at.x, p.x), y: Math.min(hold.at.y, p.y), w: Math.abs(p.x - hold.at.x), h: Math.abs(p.y - hold.at.y) };
+            paint(); return;
+          }
+          var o = hold.box, dx = p.x - hold.at.x, dy = p.y - hold.at.y, min = 16;
+          var x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+          if (hold.move) {
+            dx = Math.max(-x1, Math.min(view.width - x2, dx)); dy = Math.max(-y1, Math.min(view.height - y2, dy));
+            x1 += dx; x2 += dx; y1 += dy; y2 += dy;
+          } else {
+            if (hold.l) x1 = Math.max(0, Math.min(x2 - min, x1 + dx));
+            if (hold.r) x2 = Math.min(view.width, Math.max(x1 + min, x2 + dx));
+            if (hold.t) y1 = Math.max(0, Math.min(y2 - min, y1 + dy));
+            if (hold.b) y2 = Math.min(view.height, Math.max(y1 + min, y2 + dy));
+          }
+          box = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+        }
         else if (mode === 'Stickers') { if (picked) picked.pts = [{ x: p.x + grab.x, y: p.y + grab.y }]; }
         else if (current) current.pts.push(p);
-        if (mode === 'Crop') paint(); else render();
+        if (mode === 'Crop' || mode === 'Cover') paint(); else render();
       }
       view.addEventListener('pointerdown', function (e) {
         e.preventDefault(); view.setPointerCapture(e.pointerId); from = point(e); current = null;
@@ -3419,19 +4037,31 @@
           sizeAdj.value = picked.size * 100; grab = { x: picked.pts[0].x - from.x, y: picked.pts[0].y - from.y };
           render(); return;
         }
+        if ((mode === 'Draw' || mode === 'Eraser') && tool === 'pick') return eyedrop(from);
         if (mode === 'Draw' || mode === 'Eraser') {
           current = { erase: tool === 'erase', color: color, alpha: alphaIn.value / 100, dash: dashed && tool === 'pen',
             width: sizeIn.value / 500 * Math.max(layer.width, layer.height), pts: [from] };
           ops.push(current); redo = [];
-        } else if (mode !== 'Crop') return;
+        } else if (mode !== 'Crop' && mode !== 'Cover') return;
+        if (mode === 'Crop' || mode === 'Cover') {
+          var reach = 28 * view.width / view.clientWidth;          // finger-sized grab zone
+          var near = function (a, b) { return Math.abs(a - b) < reach; };
+          var within = from.x > box.x - reach && from.x < box.x + box.w + reach && from.y > box.y - reach && from.y < box.y + box.h + reach;
+          var l = within && near(from.x, box.x), t = within && near(from.y, box.y);
+          var r = within && !l && near(from.x, box.x + box.w), b = within && !t && near(from.y, box.y + box.h);
+          hold = { at: from, box: box, l: l, r: r, t: t, b: b, move: within && !(l || r || t || b) };
+          if (mode === 'Cover' && !within) { hold.create = true; box = { x: from.x, y: from.y, w: 0, h: 0 }; }
+        }
         use(from);
       });
+      view.addEventListener('pointerup', function () { if (tool === 'pick') { tool = 'pen'; penUi(); } });
       view.addEventListener('pointermove', function (e) { if (view.hasPointerCapture(e.pointerId)) use(point(e)); });
       $('fxCancel').addEventListener('click', function () { fx.classList.add('hidden'); });
       $('fxOk').addEventListener('click', function () {
+        var crop = mode === 'Crop', cover = mode === 'Cover';
+        if (cover && (!box || box.w < 8 || box.h < 8)) return toast('Draw a box over the area to cover first.', 'warn');
         fx.classList.add('hidden');
-        var crop = mode === 'Crop';
-        if (crop && (!box || box.w < 16 || box.h < 16)) return;
+        if (crop && (!box || box.w < 16 || box.h < 16 || (box.w >= view.width && box.h >= view.height))) return;
         var r = trimRange(), done = new Map();
         var rel = crop && { x: box.x / view.width, y: box.y / view.height, w: box.w / view.width, h: box.h / view.height };
         clearTimeout(timer); record();
@@ -3446,6 +4076,7 @@
             c.filter = filter;
             c.drawImage(src, q.x * src.width, q.y * src.height, q.w * src.width, q.h * src.height, 0, 0, out.width, out.height);
             c.filter = 'none';
+            if (cover) applyCover(c, { x: box.x / view.width * out.width, y: box.y / view.height * out.height, w: box.w / view.width * out.width, h: box.h / view.height * out.height }, coverKind, +strAdj.value);
             if (!crop) c.drawImage(layer, 0, 0, out.width, out.height);
             made = { source: out, srcId: newSrcId(), thumb: makeThumb(out, f.alpha) };
             done.set(f.source, made);
@@ -3455,7 +4086,7 @@
         if (crop) autoSizeFrom(state.frames[0].source);
         sig = ''; afterFramesChanged(); record();
       });
-      ['Crop', 'Draw', 'Eraser', 'Stickers', 'Effects'].forEach(function (name) {
+      ['Crop', 'Cover', 'Draw', 'Eraser', 'Stickers', 'Effects'].forEach(function (name) {
         var b = document.createElement('button'); b.textContent = name;
         b.addEventListener('click', function () { open(name); });
         setTimeout(function () { nav.insertBefore(b, nav.lastChild); });
@@ -3492,6 +4123,7 @@
     edHead = function (i) { scrub.value = i + 1; };
     edSync = function () {
       var n = state.frames.length;
+      if (videoMark !== null && n && state.nextId > videoMark) show(true);   // video frames arrived
       scrub.max = Math.max(1, n); q('.ed-n').textContent = n || 1; edHead(Math.min(state.currentIdx, Math.max(0, n - 1)));
       q('.ed-empty').classList.toggle('hidden', n > 0); el.previewCanvas.classList.toggle('hidden', !n);
       drawTrim(); clearTimeout(timer); timer = setTimeout(record, 400);
@@ -3518,24 +4150,30 @@
       if (a === 'redo') step(future, past);
       if (a === 'done') {
         if (!state.frames.length) return toast('Add some frames first.', 'warn');
-        show(false); el.btnGenerate.click(); el.renderProgressWrap.scrollIntoView({ block: 'center' });
+        openExport('gif');
       }
     });
     back.addEventListener('click', function () { show(true); edSync(); });
-    new MutationObserver(function () { if (!el.videoPanel.classList.contains('hidden')) show(false); })
+    var videoOpen = false;
+    new MutationObserver(function () {
+      var open = !el.videoPanel.classList.contains('hidden');
+      if (open !== videoOpen) { videoOpen = open; show(!open); }
+    })
       .observe(el.videoPanel, { attributes: true, attributeFilter: ['class'] });
     show(true); select('Manage');
 
     var home = document.createElement('div'); home.id = 'home';
     var input = document.createElement('input'); input.type = 'file'; var then = null;
-    home.innerHTML = '<h1>GIF Studio</h1><div class="hm-cards"></div><div class="hm-rounds"></div>';
+    home.innerHTML = '<div class="hm-head"><h1>GIF Studio</h1></div><div class="hm-cards"></div><div class="hm-rounds"></div>';
     document.body.appendChild(home);
+    bindSettings(home.querySelector('.hm-head'), root.querySelector('header'));
     function enter() { home.classList.add('hidden'); show(true); select('Manage'); }
+    el.btnRecover.addEventListener('click', enter);      // Restore opens the editor
 
     // Android Back: returns false only on the home screen, where the app may close.
     window.edBack = function () {
       var open = function (id) { return !$(id).classList.contains('hidden'); };
-      var closers = [['fxSheet', 'fxCancel'], ['compressModal', 'cmpCancel'], ['projectsModal', 'projectsClose'], ['textSheet', 'tsCancel'], ['mgSheet', 'mgClose']];
+      var closers = [['settingsPop', 'stClose'], ['cfgSheet', 'cfgClose'], ['moreMenu', 'moreClose'], ['mmPop', 'mmPopDone'], ['memeSheet', 'mmCancel'], ['exportScreen', 'exClose'], ['colorPop', 'colorDone'], ['fxSheet', 'fxCancel'], ['compressModal', 'cmpCancel'], ['projectsModal', 'projectsClose'], ['textSheet', 'tsCancel'], ['mgSheet', 'mgClose']];
       for (var i = 0; i < closers.length; i++) {
         if (open(closers[i][0])) { $(closers[i][1]).click(); return true; }
       }
@@ -3578,12 +4216,14 @@
       if (files.some(isVideoFile)) { show(false); el.videoPanel.scrollIntoView(); }
       else if (next && state.frames.length) next();
     });
-    function go(node) { show(false); node.click(); node.scrollIntoView({ block: 'center' }); }
+    function go(node) { openExport(node === el.btnVideo ? 'video' : 'images'); }
     function tile(box, label, icon, colour, fn) {
       var b = document.createElement('button'); b.style.setProperty('--c', colour);
       b.innerHTML = '<i>' + icon + '</i><span>' + label + '</span>';
       b.addEventListener('click', fn); home.querySelector(box).appendChild(b);
     }
+    tile('.hm-cards', 'Meme Maker', '', '#2c3150', function () { pick('image/*', false, false, openMeme); });
+    home.querySelector('.hm-cards').lastChild.className = 'hm-wide';
     tile('.hm-cards', 'GIF Editor', '✎', '#e9b93a', enter);
     tile('.hm-cards', 'Projects', '▤', '#219653', function () { enter(); el.btnProjects.click(); });
     tile('.hm-cards', 'Images → GIF', '▲', '#f2994a', function () { pick('image/png,image/jpeg,image/webp', true); });
@@ -3593,7 +4233,26 @@
     tile('.hm-rounds', 'GIF → Video', '▷', '#56ccf2', function () { pick('image/gif', false, false, function () { go(el.btnVideo); }); });
     tile('.hm-rounds', 'Compress GIF', '≋', '#e9b93a', function () { pick('image/gif', false, false, function () { el.toolCompress.click(); }); });
     tile('.hm-rounds', 'GIF → Images', '▦', '#f2994a', function () { pick('image/gif', false, false, function () { go(el.btnZip); }); });
-    tile('.hm-rounds', 'More', '⋯', '#219653', function () { home.classList.add('hidden'); show(false); window.scrollTo(0, 0); });
+    var more = document.createElement('div'); more.id = 'moreMenu'; more.className = 'hidden';
+    more.innerHTML = '<div><h2>More</h2></div>';
+    document.body.appendChild(more);
+    var card = more.firstChild;
+    function item(title, help, fn) {
+      var b = document.createElement('button'); b.type = 'button';
+      b.innerHTML = '<b>' + title + '</b><span>' + help + '</span>';
+      b.addEventListener('click', function () { more.classList.add('hidden'); if (fn) fn(); });
+      card.appendChild(b);
+    }
+    item('My projects', 'Open something you saved before.', function () { enter(); el.btnProjects.click(); });
+    item('Save project', 'Keep the current GIF to edit later.', function () {
+      if (!state.frames.length) return toast('Nothing to save yet.', 'warn');
+      enter(); $('btnSave').click();
+    });
+    item('Start over', 'Clear the current GIF.', function () { $('btnReset').click(); });
+    item('Close', '');
+    card.lastChild.id = 'moreClose';
+    more.addEventListener('click', function (e) { if (e.target === more) more.classList.add('hidden'); });
+    tile('.hm-rounds', 'More', '⋯', '#219653', function () { more.classList.remove('hidden'); });
     function withTool(fn) { return function () { pick('image/gif', false, false, fn); }; }
     tile('.hm-rounds', 'Add text', '', '#bb6bd9', withTool(function () { el.toolText.click(); }));
     tile('.hm-rounds', 'Crop GIF', '', '#eb5757', withTool(function () {
@@ -3606,19 +4265,20 @@
       video: 'M3 6h12v12H3zM15 10l6-3v10l-6-3', camera: 'M3 8h4l2-3h6l2 3h4v12H3zM12 10a4 4 0 1 0 .1 0',
       gif: 'M3 5h18v14H3zM10 10H7v4h3v-2M13 10v4M18 10h-2v4M16 12h1', play: 'M7 4l13 8-13 8z', layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
       grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', text: 'M5 6h14M12 6v13', more: 'M5 12h.01M12 12h.01M19 12h.01',
-      crop: 'M7 2v15h15M2 7h15v15', speed: 'M4 18a9 9 0 1 1 16 0M12 14l4-5', resize: 'M5 19L19 5M5 14v5h5M14 5h5v5',
+      crop: 'M7 2v15h15M2 7h15v15', cover: 'M4 5h16v14H4zM8.5 9.5h7v5h-7z', speed: 'M4 18a9 9 0 1 1 16 0M12 14l4-5', resize: 'M5 19L19 5M5 14v5h5M14 5h5v5',
       rotate: 'M20 12a8 8 0 1 1-3-6M17 2v4h-4', scissors: 'M6 4l12 12M18 4L6 16M5 17a2 2 0 1 0 .1 0M19 17a2 2 0 1 0 .1 0',
       close: 'M5 5l14 14M19 5L5 19', eraser: 'M4 15l9-10 7 6-8 9H9zM9 10l7 6M12 20h9', smile: 'M12 3a9 9 0 1 0 .1 0M8 14q4 4 8 0M9 9h.01M15 9h.01',
+      pick: 'M14 4a2.8 2.8 0 0 1 6 6l-3 3-6-6zM13 9l-9 9v2h2l9-9',
       spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z'
     };
     function svg(name) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + P[name] + '"/></svg>'; }
     var homeIcons = { 'GIF Editor': 'pen', 'Projects': 'folder', 'Images → GIF': 'image', 'Video → GIF': 'video', 'Camera → GIF': 'camera', 'Open a GIF': 'gif',
-      'GIF → Video': 'play', 'Compress GIF': 'layers', 'GIF → Images': 'grid', 'Add text': 'text', 'Crop GIF': 'crop', 'More': 'more' };
-    Array.prototype.forEach.call(home.querySelectorAll('button'), function (b) { b.querySelector('i').innerHTML = svg(homeIcons[b.textContent.trim()] || homeIcons[b.querySelector('span').textContent]); });
+      'GIF → Video': 'play', 'Compress GIF': 'layers', 'GIF → Images': 'grid', 'Add text': 'text', 'Crop GIF': 'crop', 'More': 'more', 'Meme Maker': 'smile' };
+    Array.prototype.forEach.call(home.querySelectorAll('.hm-cards button, .hm-rounds button'), function (b) { b.querySelector('i').innerHTML = svg(homeIcons[b.textContent.trim()] || homeIcons[b.querySelector('span').textContent]); });
     var tabIcons = { Manage: 'grid', Speed: 'speed', Text: 'text', Resize: 'resize', Rotate: 'rotate', Compress: 'layers', Trim: 'scissors', Reset: 'close',
-      Crop: 'crop', Draw: 'pen', Eraser: 'eraser', Stickers: 'smile', Effects: 'spark', Animate: 'play' };
+      Crop: 'crop', Cover: 'cover', Draw: 'pen', Eraser: 'eraser', Stickers: 'smile', Overlay: 'spark', Effects: 'spark', Animate: 'play', Meme: 'smile', Playback: 'rotate', Filters: 'spark', Layers: 'text' };
     setTimeout(function () {
-      var drawIcons = { pen: 'pen', erase: 'eraser', reset: 'close' };
+      var drawIcons = { pen: 'pen', pick: 'pick', erase: 'eraser', reset: 'close' };
       Array.prototype.forEach.call(document.querySelectorAll('.fx-pen nav button'), function (b) { b.insertAdjacentHTML('afterbegin', svg(drawIcons[b.getAttribute('data-t')])); });
       Array.prototype.forEach.call(nav.children, function (b) { b.insertAdjacentHTML('afterbegin', svg(tabIcons[b.textContent])); });
     });
@@ -3661,6 +4321,7 @@
     bindProjects();
     initProjects();
     bindEditor();
+    document.documentElement.classList.add('ready');
 
     // Fetch gif.js + its worker in the background so "Generate" starts instantly.
     if (window.GifEncoder) GifEncoder.prewarm();

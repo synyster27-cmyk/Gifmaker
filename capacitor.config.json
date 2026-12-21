@@ -2,8 +2,8 @@
   "appId": "com.gifstudio.app",
   "appName": "GIF Studio",
   "webDir": "www",
-  "backgroundColor": "#ffffff",
-  "plugins": { "SystemBars": { "insetsHandling": "disable" } },
+  "backgroundColor": "#fdeeee",
+  "plugins": { "SystemBars": { "insetsHandling": "disable", "style": "DARK" } },
   "android": {
     "allowMixedContent": false
   }

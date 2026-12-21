@@ -43,6 +43,10 @@ public class GallerySaverPlugin extends Plugin {
         String data = call.getString("data");
         String name = call.getString("name", "animation.gif");
         if (data == null) { call.reject("No data"); return; }
+        String ext = name.substring(name.lastIndexOf('.') + 1).toLowerCase();
+        boolean video = ext.equals("mp4") || ext.equals("webm");
+        String mime = video ? "video/" + ext : "image/" + (ext.equals("jpg") ? "jpeg" : ext);
+        String folder = video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES;
         ContentResolver resolver = getContext().getContentResolver();
         Uri uri = null;
         try {
@@ -50,20 +54,20 @@ public class GallerySaverPlugin extends Plugin {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-                values.put(MediaStore.MediaColumns.MIME_TYPE, "image/gif");
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/GIF Studio");
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder + "/GIF Studio");
                 values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                uri = resolver.insert(video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
                 try (OutputStream out = resolver.openOutputStream(uri)) { out.write(bytes); }
                 values.clear();
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 resolver.update(uri, values, null, null);
             } else {
-                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "GIF Studio");
+                File dir = new File(Environment.getExternalStoragePublicDirectory(folder), "GIF Studio");
                 dir.mkdirs();
                 File file = new File(dir, name);
                 try (OutputStream out = new FileOutputStream(file)) { out.write(bytes); }
-                MediaScannerConnection.scanFile(getContext(), new String[] { file.getPath() }, new String[] { "image/gif" }, null);
+                MediaScannerConnection.scanFile(getContext(), new String[] { file.getPath() }, new String[] { mime }, null);
             }
             call.resolve();
         } catch (Exception e) {
