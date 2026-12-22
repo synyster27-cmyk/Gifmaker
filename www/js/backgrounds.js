@@ -25,14 +25,26 @@
     Stripes: function (x) { fill(x, '#fde2ef'); [-48, 0, 48].forEach(function (o) { poly(x, '#f0518c', [[o, 48], [o + 24, 48], [o + 72, 0], [o + 48, 0]]); }); },
     Checker: function (x) { fill(x, '#fff'); rect(x, '#1f2937', 0, 0, 24, 24); rect(x, '#1f2937', 24, 24, 24, 24); }
   };
+  // Smooth gradients, drawn across the whole canvas (never tiled), top-left to bottom-right.
+  var G = {
+    Sunset: ['#ff512f', '#f09819', '#ffd86f'], Ocean: ['#0f2027', '#2c5364', '#38b6ff'], Aurora: ['#0b1d3a', '#1fd1a5', '#8e5cff'],
+    Candy: ['#ff9a9e', '#fad0c4', '#a18cd1'], Fire: ['#42090b', '#d7261e', '#ffb000'], Mint: ['#e0fff4', '#7ee8c0', '#27a9a0'],
+    Midnight: ['#0f0c29', '#302b63', '#24243e'], Rainbow: ['#ff4d4d', '#ffd23f', '#3bceac', '#4d96ff', '#b967ff'], Peach: ['#ffecd2', '#fcb69f'], Neon: ['#12002f', '#ff2e97', '#00e5ff']
+  };
+  function grad(c, name, w, h) {
+    var g = c.createLinearGradient(0, 0, w, h), st = G[name];
+    st.forEach(function (col, i) { g.addColorStop(i / (st.length - 1), col); });
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+  }
   function tile(name) {
-    if (!cache[name]) { var c = document.createElement('canvas'); c.width = c.height = S; P[name](c.getContext('2d')); cache[name] = c; }
+    if (!cache[name]) { var c = document.createElement('canvas'); c.width = c.height = S; if (G[name]) grad(c.getContext('2d'), name, S, S); else P[name](c.getContext('2d')); cache[name] = c; }
     return cache[name];
   }
   window.Backgrounds = {
-    names: Object.keys(P),
+    names: Object.keys(G).concat(Object.keys(P)),
     thumb: function (name) { return tile(name).toDataURL(); },
     paint: function (ctx, name, w, h) {
+      if (G[name]) { grad(ctx, name, w, h); return; }
       if (!P[name]) return;
       var k = Math.max(.5, Math.max(w, h) / 480);
       ctx.save(); ctx.scale(k, k);

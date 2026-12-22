@@ -1121,7 +1121,6 @@ html[data-theme="arcade"] { --r-paper: #14123a; --r-paper-2: #241d66; --r-paper-
   --r-font: "Courier New", ui-monospace, monospace; --accent-hover: #d6006f; color-scheme: dark; }
 html[data-theme="arcade"] body { font-weight: 700; text-transform: uppercase; }
 html[data-theme="arcade"] input, html[data-theme="arcade"] textarea { text-transform: none; }
-html[data-theme="arcade"] body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 9999; background: repeating-linear-gradient(transparent 0 3px, rgba(0,0,0,.18) 3px 4px); }
 html[data-theme="arcade"] #home { background-color: #0b0a24 !important; background-image: linear-gradient(rgba(255,46,151,.22) 2px, transparent 2px), linear-gradient(90deg, rgba(0,194,255,.18) 2px, transparent 2px) !important; background-size: 32px 32px !important; animation: ar-scroll 3s linear infinite; }
 html[data-theme="arcade"] #home h1 { color: #ffe600 !important; text-shadow: 3px 3px 0 #ff2e97, -2px -2px 0 #00c2ff !important; }
 html[data-theme="arcade"] #home h1::after { content: "INSERT COIN  •  " attr(data-score) " GIFS MADE"; display: block; margin-top: 6px; font-size: 11px; color: #7df9ff; text-shadow: none; animation: ar-blink 1.2s steps(2, start) infinite; }
@@ -1207,9 +1206,8 @@ html[data-theme="skate"] .hm-rounds i {
 html[data-theme="skate"] #ed, html[data-theme="skate"] #exportScreen, html[data-theme="skate"] #memeSheet, html[data-theme="skate"] #fxSheet, html[data-theme="skate"] .mg-sheet {
   background: var(--r-paper); color: var(--r-ink);
 }
-html[data-theme="skate"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header {
-  background: var(--r-mustard); border-bottom: 3px solid var(--r-ink); color: var(--r-ink); text-transform: uppercase; letter-spacing: .08em;
-}
+html[data-theme="skate"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header { background: #141414 !important; color: #fff !important; border-bottom: 10px solid transparent !important; border-image: repeating-conic-gradient(#141414 0 25%, #fff 0 50%) 10 / 10px round !important; text-transform: uppercase; letter-spacing: .08em; }
+html[data-theme="skate"] .ed-stage canvas { position: relative; z-index: 3; outline: 3px solid #141414; border-image: none; }
 html[data-theme="skate"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header button { color: var(--r-ink); }
 html[data-theme="skate"] #ed header button:disabled { opacity: .35; }
 html[data-theme="skate"] .ed-stage, html[data-theme="skate"] .mm-stage, html[data-theme="skate"] .fx-stage { background: #9b8b6a; }
@@ -1309,7 +1307,6 @@ html[data-theme="skate"] { --r-paper: #f4f1ea; --r-paper-2: #e4e0d5; --r-paper-3
 html[data-theme="skate"] body { font-weight: 700; }
 html[data-theme="skate"] #home { background: repeating-conic-gradient(#141414 0 25%, #f4f1ea 0 50%) 0 0 / 44px 44px !important; }
 html[data-theme="skate"] #home h1 { display: inline-block; background: #c6ff00; color: #141414 !important; padding: 4px 16px; border: 3px solid #141414; transform: rotate(-3deg); text-shadow: none !important; font-style: italic; }
-html[data-theme="skate"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header { background: #141414 !important; color: #fff !important; border-bottom: 10px solid transparent !important; border-image: repeating-conic-gradient(#141414 0 25%, #fff 0 50%) 10 / 10px round !important; }
 html[data-theme="skate"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header :is(button, b) { color: #fff !important; }
 html[data-theme="skate"] .hm-cards button { border-radius: 999px !important; border: 3px solid #141414 !important; box-shadow: 0 6px 0 #141414 !important; color: #141414 !important; font-style: italic; }
 html[data-theme="skate"] .hm-cards button:nth-child(1) { color: #fff !important; }
@@ -1326,3 +1323,198 @@ html[data-theme="skate"] #ed nav button.on { color: #141414 !important; backgrou
 
 /* Default theme: popups are light, like the screens they open over */
 html:not([data-theme]) dialog.pop { --bg-input: #f0f1f7; --border: #d9d9e3; --accent: #6b63f2; background: #fff; color: #2c3150; color-scheme: light; }
+
+/* Playback sheet */
+.pb-h { margin: 14px 12px 2px; font-size: 12px; opacity: .7; text-transform: uppercase; letter-spacing: .08em; }
+.pb-tip { margin: 0 12px 4px; font-size: 13px; opacity: .8; }
+.pb-more { margin: 16px 0 8px; }
+.pb-more summary { padding: 10px 12px; cursor: pointer; font-weight: 700; }
+#cfgSheet .sz-row button[hidden] { display: none; }
+
+/* Arcade: scanlines only on bars and panels, never over the picture */
+html[data-theme="arcade"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header { background: #0b0a24 !important; color: #ffe600 !important; border-bottom: 3px solid #00c2ff !important; box-shadow: 0 3px 14px rgba(0,194,255,.5); text-shadow: 0 0 6px rgba(255,230,0,.6); }
+html[data-theme="arcade"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header :is(button, b) { color: #ffe600 !important; }
+html[data-theme="arcade"] #cfgSheet > header #cfgClose { background: #ff2e97 !important; color: #fff !important; }
+html[data-theme="arcade"] header .gear-btn { background: #ff2e97 !important; color: #fff !important; }
+#cfgSheet .sz-row { flex-wrap: wrap; overflow: visible; } #cfgSheet .sz-row button { flex: 1 0 auto; }
+html[data-theme="skate"] .sz-row button.on, html[data-theme="skate"] .pop button.pop-on { background: #c6ff00 !important; color: #141414 !important; box-shadow: 0 3px 0 #141414; }
+
+/* Arcade scanlines: on bars, panels and menus, never over the picture */
+html[data-theme="arcade"] :is(header, nav, .ed-ctx, .ed-scrub, .ed-play, #cfgSheet, #ovPanel, #fxSheet > :not(.fx-stage), #memeSheet > :not(.mm-stage), .tsheet, .modal > div, .st-card, dialog.pop, .ex-body > :not(canvas), .hm-cards, .hm-rounds) { background-image: repeating-linear-gradient(transparent 0 3px, rgba(0, 0, 0, .22) 3px 4px) !important; }
+html[data-theme="arcade"] #home { background-image: repeating-linear-gradient(transparent 0 3px, rgba(0, 0, 0, .22) 3px 4px), linear-gradient(rgba(255,46,151,.22) 2px, transparent 2px), linear-gradient(90deg, rgba(0,194,255,.18) 2px, transparent 2px) !important; background-size: auto, 32px 32px, 32px 32px !important; }
+
+html[data-theme="comic"] {
+  --r-paper: #f3e6c4; --r-paper-2: #e9d8a8; --r-paper-3: #fbf3dc; --r-ink: #2a1b12;
+  --r-red: #c8391c; --r-teal: #1d8a8a; --r-mustard: #e8b82e;
+  --r-font: "Courier New", Courier, ui-monospace, "Cascadia Mono", Menlo, monospace;
+  --accent: var(--r-red); --accent-hover: #a62e16; --bg-panel: var(--r-paper); --bg-input: var(--r-paper-3); --border: var(--r-ink);
+  color-scheme: light;
+}
+html[data-theme="comic"] body,
+html[data-theme="comic"] body * :not(canvas):not(svg):not(path) { font-family: var(--r-font); }
+html[data-theme="comic"] body:not(.ed-on) { background: var(--r-paper) !important; color: var(--r-ink) !important; }
+html[data-theme="comic"] :is(.st-card, .modal-card, .cmp-card, #videoPanel, #moreMenu > div, #colorPop > div, #mmPop > div) {
+  border: 3px solid var(--r-ink) !important; border-radius: 0 !important; box-shadow: 6px 6px 0 var(--r-ink) !important;
+  background: var(--r-paper) !important; color: var(--r-ink) !important;
+}
+html[data-theme="comic"] #moreMenu > div { box-shadow: 0 -4px 0 var(--r-ink) !important; border-width: 3px 0 0 !important; }
+html[data-theme="comic"] .st-backdrop, html[data-theme="comic"] .modal-backdrop { background: rgba(42, 27, 18, .6); backdrop-filter: none; }
+html[data-theme="comic"] #home {
+  background-color: var(--r-paper); color: var(--r-ink);
+  background-image: radial-gradient(rgba(42, 27, 18, .13) 1.2px, transparent 1.4px); background-size: 14px 14px;
+}
+html[data-theme="comic"] #home h1 { text-transform: uppercase; letter-spacing: .14em; font-weight: 800; font-size: 20px; color: var(--r-ink); text-shadow: 3px 3px 0 var(--r-mustard); }
+html[data-theme="comic"] .gear-btn { color: var(--r-ink); border: 3px solid var(--r-ink); border-radius: 0; background: var(--r-mustard); box-shadow: 3px 3px 0 var(--r-ink); width: 42px; height: 42px; }
+html[data-theme="comic"] .gear-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--r-ink); background: var(--r-mustard); }
+html[data-theme="comic"] .hm-head .gear-btn { right: 2px; transform: translateY(-50%); }
+html[data-theme="comic"] .hm-head .gear-btn:active { transform: translate(2px, calc(-50% + 2px)); }
+html[data-theme="comic"] #ed header .gear-btn { margin-left: 4px; font-size: inherit; }
+html[data-theme="comic"] .hm-cards button:nth-child(1) { --c: var(--r-ink) !important; color: var(--r-paper); }
+html[data-theme="comic"] .hm-cards button:nth-child(2) { --c: #f2a33a !important; }
+html[data-theme="comic"] .hm-cards button:nth-child(3) { --c: #7bc6a4 !important; }
+html[data-theme="comic"] .hm-cards button:nth-child(4) { --c: #ee6c4d !important; }
+html[data-theme="comic"] .hm-cards button:nth-child(5) { --c: #b8a1e3 !important; }
+html[data-theme="comic"] .hm-cards button:nth-child(6) { --c: #5fa8d3 !important; }
+html[data-theme="comic"] .hm-cards button:nth-child(7) { --c: #f4d35e !important; }
+html[data-theme="comic"] .hm-cards button {
+  color: var(--r-ink); border: 3px solid var(--r-ink); border-radius: 0; box-shadow: 5px 5px 0 var(--r-ink); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; font-size: 13px;
+  transition: transform .06s, box-shadow .06s;
+}
+html[data-theme="comic"] .hm-cards button:nth-child(1) { color: var(--r-paper); }
+html[data-theme="comic"] .hm-cards button:active, html[data-theme="comic"] .hm-rounds button:active i { transform: translate(4px, 4px); box-shadow: 1px 1px 0 var(--r-ink); }
+html[data-theme="comic"] #home i { border-radius: 0; background: var(--r-paper-3); color: var(--r-ink); border: 2px solid var(--r-ink); }
+html[data-theme="comic"] .hm-cards button:nth-child(1) i { background: var(--r-mustard); }
+html[data-theme="comic"] .hm-rounds { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; font-weight: 700; }
+html[data-theme="comic"] .hm-rounds button:nth-child(1) { --c: #5fa8d3 !important; }
+html[data-theme="comic"] .hm-rounds button:nth-child(2) { --c: #f4d35e !important; }
+html[data-theme="comic"] .hm-rounds button:nth-child(3) { --c: #f2a33a !important; }
+html[data-theme="comic"] .hm-rounds button:nth-child(4) { --c: #b8a1e3 !important; }
+html[data-theme="comic"] .hm-rounds button:nth-child(5) { --c: #ee6c4d !important; }
+html[data-theme="comic"] .hm-rounds button:nth-child(6) { --c: #7bc6a4 !important; }
+html[data-theme="comic"] .hm-rounds i {
+  background: var(--c) !important; color: var(--r-ink) !important; border: 3px solid var(--r-ink) !important; border-radius: 0 !important;
+  box-shadow: 4px 4px 0 var(--r-ink); transition: transform .06s, box-shadow .06s;
+}
+html[data-theme="comic"] #ed, html[data-theme="comic"] #exportScreen, html[data-theme="comic"] #memeSheet, html[data-theme="comic"] #fxSheet, html[data-theme="comic"] .mg-sheet {
+  background: var(--r-paper); color: var(--r-ink);
+}
+html[data-theme="comic"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header {
+  background: var(--r-mustard); border-bottom: 3px solid var(--r-ink); color: var(--r-ink); text-transform: uppercase; letter-spacing: .08em;
+}
+html[data-theme="comic"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header button { color: var(--r-ink); }
+html[data-theme="comic"] #ed header button:disabled { opacity: .35; }
+html[data-theme="comic"] .ed-stage, html[data-theme="comic"] .mm-stage, html[data-theme="comic"] .fx-stage { background: #9b8b6a; }
+html[data-theme="comic"] .ed-empty { border: 3px dashed var(--r-paper); color: var(--r-paper) !important; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; background: rgba(42, 27, 18, .35); }
+html[data-theme="comic"] .ed-stage canvas, html[data-theme="comic"] .mm-stage canvas, html[data-theme="comic"] .fx-stage canvas { outline: 3px solid var(--r-ink); }
+html[data-theme="comic"] .ed-play { background: var(--r-paper-3); border: 3px solid var(--r-ink); border-radius: 0; box-shadow: 3px 3px 0 var(--r-ink); color: var(--r-ink); }
+html[data-theme="comic"] #ed nav, html[data-theme="comic"] .ed-ctx, html[data-theme="comic"] .ed-scrub { background: var(--r-paper-3); border-color: var(--r-ink); }
+html[data-theme="comic"] #ed nav { border-top: 3px solid var(--r-ink); background: var(--r-paper-2); }
+html[data-theme="comic"] .ed-scrub { border-top: 3px solid var(--r-ink); }
+html[data-theme="comic"] .ed-scrub input { accent-color: var(--r-red); }
+html[data-theme="comic"] #ed nav button { color: var(--r-ink); text-transform: uppercase; font-size: 11px; font-weight: 700; letter-spacing: .03em; }
+html[data-theme="comic"] #ed nav button.on { color: var(--r-red); box-shadow: inset 0 -4px var(--r-red); background: var(--r-paper-3); }
+html[data-theme="comic"] .mg-row { background: var(--r-paper-3); }
+html[data-theme="comic"] .gif-tool { color: var(--r-ink); border-radius: 0; font-weight: 700; }
+html[data-theme="comic"] .gif-tool svg, html[data-theme="comic"] .gif-tool:nth-child(3) svg { stroke: var(--r-ink); }
+html[data-theme="comic"] .gif-tool:nth-child(3) span { color: var(--r-red); }
+html[data-theme="comic"] .gif-tool:nth-child(3) svg { stroke: var(--r-red); }
+html[data-theme="comic"] .gif-tool.active { background: var(--r-mustard); color: var(--r-ink); }
+html[data-theme="comic"] .ed-win { border-color: var(--r-red); }
+html[data-theme="comic"] .ed-win i { background: var(--r-ink); color: var(--r-paper); border-radius: 0 !important; }
+html[data-theme="comic"] .ed-anim button, html[data-theme="comic"] .ed-dir button, html[data-theme="comic"] .fx-bar button, html[data-theme="comic"] .fx-row button { background: var(--r-paper-3); border: 2px solid var(--r-ink); border-radius: 0; color: var(--r-ink); }
+html[data-theme="comic"] .fx-bar, html[data-theme="comic"] .fx-pen, html[data-theme="comic"] .mm-form { background: var(--r-paper-2); color: var(--r-ink); }
+html[data-theme="comic"] .ed-anim button.on, html[data-theme="comic"] .ed-dir button.on, html[data-theme="comic"] .fx-bar button.on, html[data-theme="comic"] .fx-row button.on { outline: 3px solid var(--r-red); }
+html[data-theme="comic"] .speed-ruler i { background: var(--r-teal); }
+html[data-theme="comic"] .speed-ruler i:nth-child(5n) { background: var(--r-red); }
+html[data-theme="comic"] .speed-ruler-wrap input[type="range"]::-webkit-slider-thumb { background: var(--r-red); border-radius: 0; }
+html[data-theme="comic"] .speed-ruler-wrap input[type="range"]::-moz-range-thumb { background: var(--r-red); border-radius: 0; }
+html[data-theme="comic"] .cmp-slider input[type="range"]::-webkit-slider-thumb, html[data-theme="comic"] .fx-pen .fx-size::-webkit-slider-thumb { background: var(--r-red); border-radius: 0; }
+html[data-theme="comic"] .cmp-slider input[type="range"]::-moz-range-thumb { background: var(--r-red); border-radius: 0; }
+html[data-theme="comic"] .cmp-ticks i { background: #c9b787; }
+html[data-theme="comic"] #edOpen, html[data-theme="comic"] #cfgClose, html[data-theme="comic"] #colorDone, html[data-theme="comic"] #mmPopDone,
+html[data-theme="comic"] .mg-sheet footer button, html[data-theme="comic"] .btn-primary {
+  background: var(--r-red) !important; color: var(--r-paper-3) !important; border: 3px solid var(--r-ink) !important; border-radius: 0 !important;
+  box-shadow: 3px 3px 0 var(--r-ink); text-transform: uppercase; letter-spacing: .05em; font-weight: 800;
+}
+html[data-theme="comic"] .btn-primary:active, html[data-theme="comic"] #edOpen:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--r-ink); }
+html[data-theme="comic"] .btn-ghost, html[data-theme="comic"] .btn { border-radius: 0; }
+html[data-theme="comic"] .btn-ghost { background: var(--r-paper-3); color: var(--r-ink); border: 2px solid var(--r-ink); }
+html[data-theme="comic"] .tsheet { --ts-ink: var(--r-ink); --ts-accent: var(--r-red); --ts-pink: var(--r-red); background: var(--r-paper); border: 3px solid var(--r-ink); border-bottom: 0; border-radius: 0; box-shadow: 0 -5px 0 var(--r-ink); }
+html[data-theme="comic"] .ts-head, html[data-theme="comic"] .ts-tabs { background: var(--r-paper-2); border-radius: 0; }
+html[data-theme="comic"] .ts-input, html[data-theme="comic"] .ts-fonts button, html[data-theme="comic"] .ts-chip { border-radius: 0; background: var(--r-paper-3); border: 2px solid var(--r-ink); color: var(--r-ink); }
+html[data-theme="comic"] .ts-chip.on { background: var(--r-red); color: var(--r-paper-3); }
+html[data-theme="comic"] .ts-tabs button[aria-selected="true"] { background: var(--r-mustard); border-radius: 0; color: var(--r-ink); }
+html[data-theme="comic"] .ts-tabs .ts-bar { stroke: var(--r-red); }
+html[data-theme="comic"] #cfgSheet { background: var(--r-paper); border-top: 3px solid var(--r-ink); border-radius: 0; box-shadow: 0 -5px 0 var(--r-ink); color: var(--r-ink); }
+html[data-theme="comic"] #cfgSheet .panel { background: transparent; }
+html[data-theme="comic"] #cfgSheet .panel * { color: var(--r-ink) !important; }
+html[data-theme="comic"] #cfgSheet .panel button, html[data-theme="comic"] #cfgSheet .panel .input { background: var(--r-paper-3) !important; border: 2px solid var(--r-ink) !important; border-radius: 0 !important; }
+html[data-theme="comic"] #cfgSheet .panel button[aria-pressed=true], html[data-theme="comic"] #cfgSheet .panel button.active { outline: 3px solid var(--r-red); background: var(--r-mustard) !important; }
+html[data-theme="comic"] .cmp-card { --cmp-ink: var(--r-ink); --cmp-muted: #5a4636; --cmp-accent: var(--r-red); --cmp-line: var(--r-ink); }
+html[data-theme="comic"] .cmp-seg { border-radius: 0; border: 3px solid var(--r-ink); }
+html[data-theme="comic"] .cmp-seg button { border-left: 3px solid var(--r-ink); color: var(--r-ink); }
+html[data-theme="comic"] .cmp-seg button[aria-checked="true"] { background: var(--r-red); color: var(--r-paper-3); }
+html[data-theme="comic"] .cmp-btn { color: var(--r-red); border-radius: 0; font-weight: 800; }
+html[data-theme="comic"] .cmp-info { border-radius: 0; }
+html[data-theme="comic"] :is(.modal-card, #videoPanel) *:not(.btn-primary) { color: var(--r-ink) !important; }
+html[data-theme="comic"] :is(.modal-card, #videoPanel) .btn:not(.btn-primary), html[data-theme="comic"] :is(.modal-card, #videoPanel) .input {
+  background: var(--r-paper-3) !important; border: 2px solid var(--r-ink) !important; border-radius: 0 !important;
+}
+html[data-theme="comic"] .project-item { background: var(--r-paper-3); border: 2px solid var(--r-ink); border-radius: 0; }
+html[data-theme="comic"] .project-item.current { border-color: var(--r-red); box-shadow: 3px 3px 0 var(--r-red); }
+html[data-theme="comic"] #moreMenu button { background: var(--r-paper-3); border: 2px solid var(--r-ink); border-radius: 0; box-shadow: 3px 3px 0 var(--r-ink); }
+html[data-theme="comic"] #moreMenu span { color: #5a4636; }
+html[data-theme="comic"] .ex-list button { background: var(--r-paper-3); border: 3px solid var(--r-ink); border-radius: 0; }
+html[data-theme="comic"] .ex-list button.on { background: var(--r-mustard); box-shadow: 3px 3px 0 var(--r-ink); }
+html[data-theme="comic"] .ex-list span, html[data-theme="comic"] .ex-info { color: #5a4636; }
+html[data-theme="comic"] .ex-body canvas { box-shadow: 0 0 0 10px #9b8b6a; }
+html[data-theme="comic"] .mg-tile.on { outline-color: var(--r-red); }
+html[data-theme="comic"] .mg-del { background: var(--r-red); border-radius: 0; }
+html[data-theme="comic"] .mm-form input[type=text], html[data-theme="comic"] .mm-row select { border: 2px solid var(--r-ink); border-radius: 0; background: var(--r-paper-3); color: var(--r-ink); }
+html[data-theme="comic"] .toast { background: var(--r-ink); color: var(--r-paper-3); border: 3px solid var(--r-ink); border-radius: 0; box-shadow: 4px 4px 0 var(--r-red); }
+html[data-theme="comic"] .toast.error { background: #6e1b0c; }
+html[data-theme="comic"] .toast.ok { background: #14504f; }
+html[data-theme="comic"] .toast.warn { background: #6b4a05; }
+html[data-theme="comic"] .progress { border-radius: 0; border: 2px solid var(--r-ink); background: var(--r-paper-3); }
+html[data-theme="comic"] .progress-bar { background: repeating-linear-gradient(90deg, var(--r-red) 0 10px, var(--r-mustard) 10px 20px); }
+html[data-theme="comic"] .st-head h2 { text-transform: uppercase; letter-spacing: .1em; text-shadow: 2px 2px 0 var(--r-mustard); }
+html[data-theme="comic"] .st-head button { border: 3px solid var(--r-ink); border-radius: 0; width: 40px; height: 40px; margin: 0; background: var(--r-paper-3); box-shadow: 3px 3px 0 var(--r-ink); }
+html[data-theme="comic"] .st-head button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--r-ink); }
+html[data-theme="comic"] .st-sec { color: var(--r-ink); border-bottom: 3px solid var(--r-ink); padding-bottom: 4px; margin-bottom: 12px; }
+html[data-theme="comic"] .st-themes button { border: 3px solid var(--r-ink); border-radius: 0; background: var(--r-paper-3); }
+html[data-theme="comic"] .st-themes button[aria-checked="true"] { background: var(--r-mustard); box-shadow: 4px 4px 0 var(--r-ink); }
+html[data-theme="comic"] .st-txt small { color: #5a4636; }
+html[data-theme="comic"] .st-tick { border: 3px solid var(--r-ink); border-radius: 0; background: var(--r-paper-3); }
+html[data-theme="comic"] .st-themes button[aria-checked="true"] .st-tick { background: var(--r-red); border-color: var(--r-ink); }
+html[data-theme="comic"] .st-themes button:focus-visible, html[data-theme="comic"] .gear-btn:focus-visible { outline: 3px solid var(--r-red); outline-offset: 2px; }
+html[data-theme="comic"] * { transition: none !important; }
+html[data-theme="comic"] .ed-empty { max-width: calc(100% - 32px); font-size: 13px; padding: 20px 16px; }
+html[data-theme="comic"] #ed header .gear-btn { width: 38px; height: 38px; margin: 0 6px 0 4px; }
+html[data-theme="comic"] .fx-hint { background: var(--r-paper-2); color: var(--r-ink); border-top: 3px solid var(--r-ink); }
+html[data-theme="comic"] dialog.pop { border-radius: 0; box-shadow: 5px 5px 0 var(--r-ink); }
+html[data-theme="comic"] .pop button, html[data-theme="comic"] .pop input { border-radius: 0; }
+
+/* ===== COMIC: halftone, thick ink, speech bubbles ===== */
+html[data-theme="comic"] { --r-paper: #fff6d6; --r-paper-2: #ffe9a0; --r-paper-3: #fff; --r-ink: #111; --r-red: #e63946; --r-teal: #1d8fe1; --r-mustard: #ffd60a;
+  --r-font: "Comic Sans MS", "Chalkboard SE", "Comic Neue", cursive, sans-serif; --accent-hover: #b8202c; color-scheme: light; }
+html[data-theme="comic"] #home { background: radial-gradient(circle, rgba(230,57,70,.4) 22%, transparent 24%) 0 0 / 18px 18px, #ffd60a !important; }
+html[data-theme="comic"] #home h1 { position: relative; display: inline-block; background: #fff; color: #111 !important; border: 4px solid #111; border-radius: 20px; padding: 6px 20px; transform: rotate(-2deg); box-shadow: 5px 5px 0 #111; text-shadow: none !important; margin-bottom: 20px; }
+html[data-theme="comic"] #home h1::after { content: ""; position: absolute; left: 30px; bottom: -22px; border-left: 8px solid transparent; border-right: 16px solid transparent; border-top: 20px solid #111; }
+html[data-theme="comic"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header { background: #ffd60a !important; color: #111 !important; border-bottom: 4px solid #111 !important; }
+html[data-theme="comic"] :is(#ed, #exportScreen, #memeSheet, #fxSheet, .mg-sheet, #cfgSheet) > header :is(button, b) { color: #111 !important; }
+html[data-theme="comic"] .hm-cards button { border: 4px solid #111 !important; border-radius: 16px !important; box-shadow: 5px 5px 0 #111 !important; color: #111 !important; }
+html[data-theme="comic"] .hm-cards button:nth-child(odd) { transform: rotate(-1deg); }
+html[data-theme="comic"] .hm-cards button:nth-child(even) { transform: rotate(1deg); }
+html[data-theme="comic"] .hm-cards button:active, html[data-theme="comic"] .hm-rounds button:active i { transform: translate(4px, 4px) !important; box-shadow: 1px 1px 0 #111 !important; }
+html[data-theme="comic"] .hm-rounds button i { border: 4px solid #111 !important; box-shadow: 3px 3px 0 #111; }
+html[data-theme="comic"] #ed nav { background: #fff !important; border-top: 4px solid #111 !important; }
+html[data-theme="comic"] #ed nav button { color: #111 !important; }
+html[data-theme="comic"] #ed nav button.on, html[data-theme="comic"] button.on, html[data-theme="comic"] .pop button.pop-on, html[data-theme="comic"] .sz-row button.on { background: #e63946 !important; color: #fff !important; }
+.st-sw-comic { background: radial-gradient(circle, #e63946 28%, transparent 30%) 0 0 / 8px 8px, #ffd60a; }
+.st-sw-comic i:nth-child(1) { background: #e63946; } .st-sw-comic i:nth-child(2) { background: #1d8fe1; } .st-sw-comic i:nth-child(3) { background: #fff; }
+html[data-theme="comic"] .hm-cards button:first-child { background: #e63946 !important; color: #fff !important; }
+
+.ex-opts { padding: 4px 0 8px; }
+.ex-opts[hidden] { display: none; }
+.ex-shrink { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; }
+.ex-opts .sz-row { flex-wrap: wrap; overflow: visible; }

@@ -6,8 +6,8 @@
   'use strict';
 
   /* ---------------------------------------------------------------- consts */
-  var MAX_FRAMES_TOTAL = 300;     // hard cap for the timeline
-  var MAX_FRAMES_EXTRACT = 200;   // hard cap for a single video extraction
+  var MAX_FRAMES_TOTAL = 450;     // hard cap for the timeline
+  var MAX_FRAMES_EXTRACT = 450;   // hard cap for a single video extraction
   var MAX_IMAGE_DIM = 1600;       // uploaded images are downscaled to this
   var MIN_OUT = 16;
   var MAX_OUT = 1920;
@@ -486,6 +486,77 @@
           ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d + u * 10 * q * q, u * 1.1 * (1 - q * 0.8), 0, 7);
           ctx.fill();
         }
+      }
+    } else if (o.type === 'glitch') {
+      // Bursts of torn slices and red/cyan colour split, made from the frame itself.
+      var cv = ctx.canvas, cw = cv.width, ch = cv.height, step = Math.floor(t * 10), on = rnd(step + 3) > 0.4;
+      if (on) {
+        var snap = document.createElement('canvas'); snap.width = cw; snap.height = ch;
+        snap.getContext('2d').drawImage(cv, 0, 0);
+        var tint = function (col) {
+          var c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch; var x2 = c2.getContext('2d');
+          x2.drawImage(snap, 0, 0); x2.globalCompositeOperation = 'multiply'; x2.fillStyle = col; x2.fillRect(0, 0, cw, ch); return c2;
+        };
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        var split = Math.max(2, cw * 0.012) * (0.6 + rnd(step + 8));
+        ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.7;
+        ctx.drawImage(tint('#ff0000'), -split, 0); ctx.drawImage(tint('#00ffff'), split, 0);
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+        for (i = 0; i < 4 + Math.floor(rnd(step + 5) * 4); i++) {
+          var sy = Math.floor(rnd(step * 13 + i) * ch), sh2 = Math.max(2, Math.floor(ch * (0.03 + rnd(step * 7 + i) * 0.09)));
+          ctx.drawImage(snap, 0, sy, cw, sh2, (rnd(step * 5 + i + 40) - 0.5) * cw * 0.25, sy, cw, sh2);
+        }
+      }
+    } else if (o.type === 'matrix') {
+      // Green code falling in columns; heads are bright, trails fade.
+      var cs = u * 3.4, cols2 = Math.ceil(w / cs), rows = Math.ceil(h / cs), trail = 12;
+      ctx.fillStyle = 'rgba(0,20,0,.3)'; ctx.fillRect(0, 0, w, h);
+      ctx.font = '700 ' + cs * 0.95 + 'px "Courier New", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var glyphs = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾅﾆﾇﾈﾉ0123456789';
+      for (i = 0; i < cols2; i++) {
+        var head = ((t * (i % 3 ? 1 : 2) + rnd(i)) % 1) * (rows + trail);
+        for (j = 0; j < trail; j++) {
+          var row = Math.floor(head) - j;
+          if (row < 0 || row >= rows) continue;
+          ctx.globalAlpha = 1 - j / trail;
+          ctx.fillStyle = j === 0 ? '#d8ffe0' : '#2bff5e';
+          ctx.fillText(glyphs.charAt(Math.floor(rnd(i * 31 + row * 7 + Math.floor(t * 12)) * glyphs.length)), (i + 0.5) * cs, (row + 0.5) * cs);
+        }
+      }
+      ctx.globalAlpha = 1;
+    } else if (o.type === 'bitcoin') {
+      // Coins raining down, each spinning on its edge. Falls once per loop, so it repeats without a jump.
+      for (i = 0; i < 36; i++) {
+        p = (t * (rnd(i + 5) > 0.6 ? 2 : 1) + rnd(i)) % 1;
+        var cr = u * (2.2 + rnd(i + 3) * 2), flip = Math.cos((p * 4 + rnd(i + 9)) * Math.PI * 2);
+        ctx.save();
+        ctx.translate(w * rnd(i + 99) + Math.sin((p + rnd(i + 7)) * Math.PI * 2) * u * 2, p * (h + cr * 4) - cr * 2);
+        ctx.rotate((rnd(i + 21) - 0.5) * 0.6);
+        ctx.scale(Math.max(0.12, Math.abs(flip)), 1);
+        ctx.fillStyle = '#f7931a'; ctx.strokeStyle = '#b8650a'; ctx.lineWidth = cr * 0.18;
+        ctx.beginPath(); ctx.arc(0, 0, cr, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, cr * 0.74, 0, 7); ctx.stroke();
+        if (Math.abs(flip) > 0.35) {
+          ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = '700 ' + cr * 1.15 + 'px Arial, sans-serif'; ctx.fillText('₿', 0, cr * 0.06);
+        }
+        ctx.restore();
+      }
+    } else if (o.type === 'math') {
+      // Equations drifting past, like someone working it out in their head. Each fades in and out once per loop.
+      var sums = ['Σ', '√x', 'π', '∫ dx', 'cos θ', 'x² + y²', '21 = (A + η)² + κ²', '7', '∞', 'e^iπ + 1 = 0', 'sin α', 'Δ', '4K(t) / Pπ', '÷', '≈ 3.14', 'f(x) = 0', 'ln 2', '9 ≠ 6'];
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(255,240,180,.9)';
+      for (i = 0; i < 16; i++) {
+        p = (t * (i % 3 ? 1 : 2) + rnd(i)) % 1;
+        var fade = Math.sin(p * Math.PI), size = u * (5.5 + rnd(i + 40) * 6.5);
+        ctx.save();
+        ctx.globalAlpha *= 0.9 * fade;
+        ctx.shadowBlur = u * 1.5;
+        ctx.translate(w * (0.08 + 0.84 * rnd(i + 60)) + Math.sin((p + rnd(i)) * Math.PI * 2) * u * 3, h * (0.1 + 0.8 * rnd(i + 80)) - (p - 0.5) * u * 12);
+        ctx.rotate((rnd(i + 11) - 0.5) * 0.5);
+        ctx.font = 'italic 600 ' + size + 'px Georgia, "Times New Roman", serif';
+        ctx.fillText(sums[(i * 5 + Math.floor(rnd(i + 3) * 7)) % sums.length], 0, 0);
+        ctx.restore();
       }
     } else {
       var snow = o.type === 'snow';
@@ -1543,7 +1614,10 @@
     setExtractUi(true);
 
     try {
+      // Up to 1080 px on the long side, but long clips step down so the phone doesn't run out of memory.
+      var fitDim = Math.floor(Math.sqrt(50e6 / (count * v.width * v.height)) * Math.max(v.width, v.height));
       var results = await VideoParser.extractFrames(v.video, {
+        maxDim: Math.max(480, Math.min(1080, fitDim)),
         start: start,
         end: end,
         fps: fps,
@@ -1634,26 +1708,60 @@
     var t0 = performance.now();
 
     try {
-      var blob = await GifEncoder.render({
-        width: s.w,
-        height: s.h,
-        sequence: sequence,
-        drawFrame: function (ctx, frame, w, h) { drawComposite(ctx, frame, w, h, s, starts[state.frames.indexOf(frame)]); },
-        delay: s.delay,
-        delayFor: function (frame) { return frameDelay(frame, s); },
-        transparent: s.bgTransparent,
-        quality: s.quality,
-        colorLevels: s.colorLevels,
-        repeat: repeat,
-        signal: state.renderSignal,
-        onProgress: function (p) {
-          var pct = Math.min(100, Math.round(p * 100));
-          el.renderProgress.style.width = pct + '%';
-          el.renderProgressText.textContent = pct + '%';
+      // Fit to a size limit without blurring: lower the colours first, then keep fewer frames,
+      // and shrink the picture only if the person allowed it.
+      var maxBytes = (state.maxMB || 0) * 1048576, tiers = [], plan = [];
+      [state.compressQ, 70, 55, 45, 35].forEach(function (q) { if (q <= state.compressQ && tiers.indexOf(q) < 0) tiers.push(q); });
+      var floorQ = tiers[tiers.length - 1];
+      tiers.forEach(function (q) { plan.push({ q: q, skip: 1, k: 1 }); });
+      if (maxBytes) {
+        plan.push({ q: floorQ, skip: 2, k: 1 });
+        if (state.allowShrink) plan.push({ q: floorQ, skip: 2, k: 0.85 }, { q: floorQ, skip: 2, k: 0.7 }, { q: floorQ, skip: 3, k: 0.6 });
+      } else plan = plan.slice(0, 1);
+      var blob, used, s2, seq2, tried = 0, pi = 0;
+      while (true) {
+        used = plan[pi]; tried++;
+        s2 = Object.assign({}, s, {
+          quality: qualityToSampler(used.q), colorLevels: qualityToColorLevels(used.q),
+          w: Math.max(MIN_OUT, Math.round(s.w * used.k)), h: Math.max(MIN_OUT, Math.round(s.h * used.k))
+        });
+        seq2 = [];
+        for (var si = 0; si < sequence.length; si += used.skip) {
+          var dsum = 0;
+          for (var sj = si; sj < Math.min(sequence.length, si + used.skip); sj++) dsum += frameDelay(sequence[sj], s);
+          seq2.push({ o: sequence[si], d: dsum });
         }
-      });
+        blob = await GifEncoder.render({
+          width: s2.w,
+          height: s2.h,
+          sequence: seq2,
+          drawFrame: function (ctx, f, w, h) { drawComposite(ctx, f.o, w, h, s2, starts[state.frames.indexOf(f.o)]); },
+          delay: s.delay,
+          delayFor: function (f) { return f.d; },
+          transparent: s.bgTransparent,
+          quality: s2.quality,
+          colorLevels: s2.colorLevels,
+          repeat: repeat,
+          signal: state.renderSignal,
+          onProgress: function (p) {
+            var pct = Math.min(100, Math.round(p * 100));
+            el.renderProgress.style.width = pct + '%';
+            el.renderProgressText.textContent = (maxBytes ? 'Try ' + tried + ' · ' : '') + pct + '%';
+          }
+        });
+        if (!maxBytes || blob.size <= maxBytes || pi >= plan.length - 1) break;
+        pi = Math.min(plan.length - 1, pi + (blob.size > maxBytes * 2 ? 2 : 1));
+      }
 
-      showResult(blob, s, sequence.length);
+      showResult(blob, s2, seq2.length);
+      if (maxBytes) {
+        var notes = [blob.size <= maxBytes ? 'fits ' + state.maxMB + ' MB' : 'still over ' + state.maxMB + ' MB'];
+        if (used.q < state.compressQ) notes.push('colours reduced');
+        if (used.skip > 1) notes.push('1 in ' + used.skip + ' frames kept');
+        if (used.k < 1) notes.push('picture at ' + Math.round(used.k * 100) + '%');
+        el.resultSize.textContent += ' · ' + notes.join(', ');
+        if (blob.size > maxBytes) toast('Still over ' + state.maxMB + ' MB. Trim the clip or allow shrinking the picture.', 'warn', 7000);
+      }
       if (s.bgTransparent && !GifEncoder.supportsAlpha()) {
         toast('GIF ready, but transparency needs the bundled encoder – it was flattened to black.', 'warn', 7000);
       } else {
@@ -3434,6 +3542,7 @@
     { id: 'default', name: 'Default', hint: 'Soft pastel colours', meta: null },
     { id: 'arcade', name: '90s Arcade', hint: 'Neon cabinet, scanlines, sounds and high score', meta: '#14123a' },
     { id: 'skate', name: 'Skate', hint: 'Checkerboard, grip tape and skate decks', meta: '#141414' },
+    { id: 'comic', name: 'Comic', hint: 'Halftone dots, thick outlines and speech bubbles', meta: '#ffd60a' },
     { id: 'retro', name: 'Retro', hint: 'Cream paper, chunky outlines, monospace type', meta: '#f3e6c4' }
   ];
   var GEAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
@@ -3578,7 +3687,7 @@
       var c = state.frames[0] && state.frames[0].source;
       if (!c) return null;
       var turned = Math.abs(state.rotation % 180) === 90;
-      return { r: turned ? c.height / c.width : c.width / c.height, long: Math.min(DEFAULT_OUT_MAX_SIDE, Math.max(c.width, c.height)) };
+      return { r: turned ? c.height / c.width : c.width / c.height, long: Math.min(MAX_OUT, Math.max(c.width, c.height)) };
     }
     var SHAPES = [['Original', 0], ['1:1', 1], ['4:5', 4 / 5], ['16:9', 16 / 9], ['9:16', 9 / 16], ['4:3', 4 / 3], ['Custom', -1]];
     function szSync() {
@@ -3669,6 +3778,54 @@
       nav.insertBefore(tab, nav.lastChild);
       return panel;
     });
+    // Playback: try-it chips on top, the detailed controls tucked into Advanced.
+    (function () {
+      var pb = groups[0], title = pb.querySelector('.panel-title');
+      title.textContent = 'Try a speed';
+      function row(label, items) {
+        var h = document.createElement('div'); h.className = 'pb-h'; h.textContent = label;
+        var r = document.createElement('div'); r.className = 'sz-row';
+        items.forEach(function (it) {
+          var b = document.createElement('button'); b.type = 'button'; b.textContent = it[0]; b.setAttribute('data-k', it[1]);
+          b.addEventListener('click', function () { it[2](); sync(); play(); });
+          r.appendChild(b);
+        });
+        return [h, r];
+      }
+      function fire(node, type) { node.dispatchEvent(new Event(type, { bubbles: true })); }
+      function speed(ms) {
+        return function () {
+          if (el.keepTiming.checked) { el.keepTiming.checked = false; fire(el.keepTiming, 'change'); }
+          el.delay.value = ms; fire(el.delay, 'input');
+        };
+      }
+      function loops(n) {
+        return function () {
+          el.loopMode.value = n ? 'count' : 'infinite'; el.loopCount.value = n || 1;
+          el.loopCount.disabled = !n; fire(el.loopMode, 'change');
+        };
+      }
+      var sp = row('Speed', [['Slow', 'd200', speed(200)], ['Normal', 'd100', speed(100)], ['Fast', 'd50', speed(50)], ['Turbo', 'd30', speed(30)],
+        ['Original', 'orig', function () { if (!el.keepTiming.checked) { el.keepTiming.checked = true; fire(el.keepTiming, 'change'); } }]]);
+      var lp = row('Repeat', [['Forever', 'l0', loops(0)], ['Once', 'l1', loops(1)], ['3 times', 'l3', loops(3)], ['5 times', 'l5', loops(5)]]);
+      var tip = document.createElement('p'); tip.className = 'pb-tip'; tip.textContent = 'Tap a speed and the GIF above plays at it.';
+      var more = document.createElement('details'); more.className = 'pb-more';
+      more.innerHTML = '<summary>Advanced: exact delay, size and background</summary>';
+      while (title.nextSibling) more.appendChild(title.nextSibling);
+      [tip].concat(sp, lp, [more]).forEach(function (n) { pb.appendChild(n); });
+      function sync() {
+        var d = +el.delay.value, loopKey = el.loopMode.value === 'infinite' ? 'l0' : 'l' + el.loopCount.value;
+        var orig = !el.keepTimingWrap.classList.contains('hidden');
+        Array.prototype.forEach.call(pb.querySelectorAll('.sz-row button'), function (b) {
+          var k = b.getAttribute('data-k');
+          b.classList.toggle('on', k === loopKey || (k === 'orig' ? el.keepTiming.checked : (!el.keepTiming.checked && k === 'd' + d)));
+          if (k === 'orig') b.hidden = !orig;
+        });
+      }
+      new MutationObserver(sync).observe(cfg, { attributes: true, attributeFilter: ['class'] });
+      el.delay.addEventListener('input', sync);
+      sync();
+    })();
     $('cfgClose').addEventListener('click', function () { cfg.classList.add('hidden'); document.body.classList.remove('cfg-open'); });
     var mm = document.createElement('div'); mm.id = 'memeSheet'; mm.className = 'hidden';
     mm.innerHTML = '<header><button type="button" id="mmCancel" aria-label="Cancel">✕</button><b>Meme Maker</b><button type="button" id="mmOk" aria-label="Apply">✓</button></header>' +
@@ -3810,10 +3967,32 @@
       exList.appendChild(b);
     }
     option('gif', 'GIF', 'Moving picture. Works almost everywhere. Best for memes.', function () { el.btnGenerate.click(); });
+    option('gifsmall', 'GIF, smaller file', 'Stores only what changes between frames, like downloaded GIFs. Needs a solid background.', function () { exportExtra(hidden, 'gif'); });
     option('video', 'Video (MP4)', 'For posting as a video. Takes as long as the clip plays.', function () { el.btnVideo.click(); });
     option('webp', 'WebP', 'Moving picture, often smaller. Some apps can’t open it.', function () { exportWebp(hidden); });
     option('images', 'All frames as pictures', 'Every frame as a separate JPG or PNG picture.', function () { saveAllPictures(); });
     option('frame', 'This frame only', 'One photo of the frame shown above.', function () { el.btnFrame.click(); });
+    var opts = document.createElement('div'); opts.className = 'ex-opts';
+    opts.innerHTML = '<div class="pb-h">GIF quality</div><div class="sz-row" data-q></div><div class="pb-h">Max file size</div><div class="sz-row" data-m></div>' +
+      '<label class="ex-shrink"><input type="checkbox"> Shrink the picture if it is still too big</label>' +
+      '<p class="pb-tip">To fit a limit it lowers colours first, then keeps fewer frames. The picture is never shrunk unless you tick the box.</p>';
+    exList.parentNode.insertBefore(opts, exList);
+    function optsSync() {
+      Array.prototype.forEach.call(opts.querySelectorAll('[data-q] button'), function (b) { b.classList.toggle('on', +b.getAttribute('data-v') === state.compressQ); });
+      Array.prototype.forEach.call(opts.querySelectorAll('[data-m] button'), function (b) { b.classList.toggle('on', +b.getAttribute('data-v') === (state.maxMB || 0)); });
+      opts.querySelector('input').checked = !!state.allowShrink;
+    }
+    [['Best', 100], ['Normal', 70], ['Okay', 55]].forEach(function (c) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = c[0]; b.setAttribute('data-v', c[1]);
+      b.onclick = function () { state.compressQ = c[1]; optsSync(); };
+      opts.querySelector('[data-q]').appendChild(b);
+    });
+    [['No limit', 0], ['2 MB', 2], ['5 MB', 5], ['8 MB', 8], ['10 MB', 10]].forEach(function (c) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = c[0]; b.setAttribute('data-v', c[1]);
+      b.onclick = function () { state.maxMB = c[1]; optsSync(); };
+      opts.querySelector('[data-m]').appendChild(b);
+    });
+    opts.querySelector('input').onchange = function () { state.allowShrink = this.checked; };
     new MutationObserver(function () { exStatus.textContent = /Encoding/.test(hidden.textContent) ? hidden.textContent : ''; })
       .observe(hidden, { childList: true });
     var out = ex.querySelector('.ex-out');
@@ -3844,6 +4023,7 @@
       var r = trimRange();
       ex.querySelector('.ex-info').textContent = (r.e - r.s + 1) + ' frames · ' + s.w + ' × ' + s.h + ' pixels';
       el.resultPanel.classList.add('hidden'); exStatus.textContent = '';
+      opts.hidden = kind === 'video' || kind === 'images'; optsSync();
       Array.prototype.forEach.call(exList.children, function (b) { b.classList.toggle('on', b.getAttribute('data-k') === kind); });
       var only = { video: ['video'], images: ['images', 'frame'] }[kind];
       Array.prototype.forEach.call(exList.children, function (b) { b.hidden = !!only && only.indexOf(b.getAttribute('data-k')) < 0; });
@@ -3865,7 +4045,7 @@
       anim.appendChild(b);
     });
     var ov = document.createElement('div'); ov.id = 'ovPanel'; ov.className = 'hidden';
-    ov.innerHTML = '<div>' + ['None', 'Confetti', 'Snow', 'Fireworks', 'Spiral'].map(function (n) { return '<button data-ov="' + n.toLowerCase() + '">' + n + '</button>'; }).join('') + '</div>' +
+    ov.innerHTML = '<div>' + ['None', 'Confetti', 'Snow', 'Fireworks', 'Spiral', 'Math', 'Bitcoin', 'Glitch', 'Matrix'].map(function (n) { return '<button data-ov="' + n.toLowerCase() + '">' + n + '</button>'; }).join('') + '</div>' +
       [['size', 'Size', 20, 150], ['x', 'Left / right', 0, 100], ['y', 'Up / down', 0, 100]].map(function (v) { return '<label>' + v[1] + '<input type="range" data-k="' + v[0] + '" min="' + v[2] + '" max="' + v[3] + '"></label>'; }).join('') +
       '<div>Motion: ' + [['none', 'Off'], ['zoom', 'Infinite zoom'], ['shake', 'Shake']].map(function (v) { return '<button data-mo="' + v[0] + '">' + v[1] + '</button>'; }).join('') + '</div>' +
       '<div>Captions: <button data-cap="Wait for it…|BOOM! 💥">Wait for it</button><button data-cap="3|2|1|GO! 🎉">Countdown</button><button data-cap="Me:|Also me:">Me / Also me</button></div>' +
@@ -4304,11 +4484,12 @@
     q('.ed-empty').addEventListener('click', function () { el.fileInput.click(); });
     q('header').addEventListener('click', function (e) {
       var a = e.target.getAttribute('data-a');
-      if (a === 'back') home.classList.remove('hidden');
+      if (a === 'back') { stop(); closeSheets(); select('Manage'); home.classList.remove('hidden'); }
       if (a === 'undo') step(past, future);
       if (a === 'redo') step(future, past);
       if (a === 'done') {
         if (!state.frames.length) return toast('Add some frames first.', 'warn');
+        closeSheets(['exportScreen']);
         openExport('gif');
       }
     });
@@ -4330,6 +4511,14 @@
     el.btnRecover.addEventListener('click', enter);      // Restore opens the editor
 
     // Android Back: returns false only on the home screen, where the app may close.
+    // Close every open tool panel and sheet, so none are left floating over another screen.
+    function closeSheets(except) {
+      [['ovPanel', 'ovDone'], ['settingsPop', 'stClose'], ['cfgSheet', 'cfgClose'], ['moreMenu', 'moreClose'], ['mmPop', 'mmPopDone'], ['memeSheet', 'mmCancel'], ['colorPop', 'colorDone'], ['fxSheet', 'fxCancel'], ['compressModal', 'cmpCancel'], ['projectsModal', 'projectsClose'], ['textSheet', 'tsCancel'], ['mgSheet', 'mgClose']].forEach(function (c) {
+        var node = $(c[0]), btn = $(c[1]);
+        if (node && btn && !node.classList.contains('hidden') && !(except && except.indexOf(c[0]) > -1)) btn.click();
+      });
+      ['ov-open', 'cfg-open', 'sheet-open'].forEach(function (k) { document.body.classList.remove(k); });
+    }
     window.edBack = function () {
       var open = function (id) { return !$(id).classList.contains('hidden'); };
       var closers = [['ovPanel', 'ovDone'], ['settingsPop', 'stClose'], ['cfgSheet', 'cfgClose'], ['moreMenu', 'moreClose'], ['mmPop', 'mmPopDone'], ['memeSheet', 'mmCancel'], ['exportScreen', 'exClose'], ['colorPop', 'colorDone'], ['fxSheet', 'fxCancel'], ['compressModal', 'cmpCancel'], ['projectsModal', 'projectsClose'], ['textSheet', 'tsCancel'], ['mgSheet', 'mgClose']];
