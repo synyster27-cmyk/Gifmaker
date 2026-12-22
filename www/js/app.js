@@ -1013,6 +1013,7 @@
     function label() {
       var h = card.querySelectorAll('[data-h]');
       if (h.length) card.querySelector('.trange b').textContent = 'Time range: frame ' + (+h[0].value + 1) + ' to ' + (+h[1].value + 1) + ' of ' + (+h[0].max + 1);
+      if (h.length) [0, 1].forEach(function (n) { card.querySelector('.trange div').style.setProperty('--p' + n, (+h[n].value / (+h[0].max || 1))); });
     }
     label();
     function reveal() {
@@ -2662,11 +2663,16 @@
 
   function tsRenderMotion() {
     var L = tsLayer(), pane = el.textSheet.querySelector('[data-pane="motion"]');
-    function slide(k, label, v) { return '<label>' + label + '<input type="range" data-m="' + k + '" min="0" max="100" value="' + v + '"></label>'; }
+    // The slider is the distance travelled from where the text sits: 0 (middle) = stays still.
+    function slide(k, label, v) { return '<label>' + label + ': <span data-mv="' + k + '">' + v + '</span><input type="range" data-m="' + k + '" min="-100" max="100" value="' + v + '">' +
+      '<span style="display:block;position:relative;height:1.4em;margin:0 14px;font-size:12px">' + [-100, -30, 0, 30, 100].map(function (n) {
+        return '<span style="position:absolute;transform:translateX(-50%);left:' + (n + 100) / 2 + '%">' + (n > 0 ? '+' : '') + n + '</span>';
+      }).join('') + '</span></label>'; }
     pane.innerHTML = '<label>Effect<select data-m="anim">' + ['none', 'fade', 'bounce', 'pulse', 'slide'].map(function (v) {
       return '<option value="' + v + '"' + (L.anim === v ? ' selected' : '') + '>' + v.charAt(0).toUpperCase() + v.slice(1) + '</option>';
     }).join('') + '</select></label>' +
-      slide('x2', 'Move to: left / right', L.x2 == null ? L.x : L.x2) + slide('y2', 'Move to: up / down', L.y2 == null ? L.y : L.y2);
+      slide('x2', 'Move left / right (0 = still)', L.x2 == null ? 0 : L.x2 - L.x) + slide('y2', 'Move up / down (0 = still)', L.y2 == null ? 0 : L.y2 - L.y) +
+      '<button type="button" class="btn btn-ghost w-full mt-2" data-still>Stop all movement</button>';
   }
 
   function tsShowTab(tab) {
@@ -2887,7 +2893,13 @@
       chips.forEach(function (c) { c.style.background = hex || 'transparent'; });
       shade.style.background = 'linear-gradient(90deg,#fff,hsl(' + hue.value + ',100%,50%),#000)';
     };
+    var mixQueued = false;
     function mix() {
+      if (mixQueued) return;
+      mixQueued = true;
+      requestAnimationFrame(function () { mixQueued = false; applyMix(); });
+    }
+    function applyMix() {
       if (!ts || !TS_TARGET[ts.tab]) return;
       var y = shade.value / 100, patch = {};
       patch[TS_TARGET[ts.tab].c] = hsvToHex(+hue.value, y < 0.5 ? y * 2 : 1, y < 0.5 ? 1 : 1 - (y - 0.5) * 2);
@@ -2902,9 +2914,25 @@
     el.textSheet.querySelector('[data-pane="motion"]').addEventListener('input', function (e) {
       var k = e.target.dataset.m;
       if (!ts || !k) return;
-      var o = { motion: true }; o[k] = e.target.value;
+      var o = { motion: true }, v = e.target.value;
+      if (k === 'x2' || k === 'y2') {
+        e.target.parentNode.querySelector('[data-mv]').textContent = v;
+        var from = tsLayer()[k === 'x2' ? 'x' : 'y'];
+        v = Number(v) === 0 ? null : from + Number(v);    // null = no end point on this axis
+      }
+      o[k] = v;
       state.texts[ts.idx] = newLayer(Object.assign({}, tsLayer(), o));
+      if (k === 'x2' || k === 'y2') {     // show the distance really travelled: the end stops at the picture edge
+        var now = tsLayer();
+        e.target.parentNode.querySelector('[data-mv]').textContent = now[k] == null ? 0 : now[k] - now[k.charAt(0)];
+      }
       renderLayerChips(); refreshPreview(); markChanged();
+    });
+
+    el.textSheet.querySelector('[data-pane="motion"]').addEventListener('click', function (e) {
+      if (!ts || !e.target.closest('[data-still]')) return;
+      state.texts[ts.idx] = newLayer(Object.assign({}, tsLayer(), { motion: false, anim: 'none', x2: null, y2: null }));
+      tsRenderMotion(); renderLayerChips(); refreshPreview(); markChanged();
     });
 
     // Words under the icons, so the tabs and sliders explain themselves.
@@ -3980,7 +4008,7 @@
         groups.forEach(function (o) { o.hidden = o !== panel; });
         cfg.classList.remove('hidden'); document.body.classList.add('cfg-open'); drawCurrentFrame();
       });
-      nav.insertBefore(tab, nav.lastChild);
+      if (g[0] !== 'Filters') nav.insertBefore(tab, nav.lastChild);   // Effects covers filters
       return panel;
     });
     // Playback: try-it chips on top, the detailed controls tucked into Advanced.
@@ -4104,7 +4132,8 @@
       c.fillStyle = bar; c.fillRect(0, 0, w, top.h); c.fillRect(0, top.h + src.height, w, bottom.h);
       c.drawImage(src, 0, top.h);
       var ink = textColour || (dark ? '#ffffff' : '#000000'), v = parseInt(ink.slice(1), 16);
-      var edge = (v >> 16) * 0.299 + (v >> 8 & 255) * 0.587 + (v & 255) * 0.114 < 128 ? '#ffffff' : '#000000';
+      // Black outline for every colour, white only around black-ish text, so both captions match.
+      var edge = (v >> 16) * 0.299 + (v >> 8 & 255) * 0.587 + (v & 255) * 0.114 < 40 ? '#ffffff' : '#000000';
       c.fillStyle = ink; c.strokeStyle = edge; c.lineJoin = 'round'; c.textAlign = 'center'; c.textBaseline = 'middle';
       [[top, 0], [bottom, top.h + src.height]].forEach(function (p) {
         var b = p[0]; c.font = font(b.px);
@@ -4329,7 +4358,7 @@
     ov.addEventListener('click', async function (e) {
       if (e.target === done) document.body.classList.remove('ov-open'); else ovShow();
     });
-    [['Overlays', 'fx'], ['Motion', 'motion'], ['Captions', 'cap']].forEach(function (v) {
+    [['Overlays', 'fx'], ['Motion', 'motion']].forEach(function (v) {
       var b = document.createElement('button'); b.textContent = v[0];
       b.addEventListener('click', function () {
         if (!state.frames.length) return toast('Add some frames first.', 'warn');
@@ -4517,7 +4546,7 @@
         pen.classList.toggle('hidden', !drawing); bar.classList.toggle('hidden', drawing);
         $('fxUndo').classList.toggle('hidden', !(drawing || name === 'Stickers')); $('fxRedo').classList.toggle('hidden', !(drawing || name === 'Stickers'));
         if (name === 'Stickers') ['😂', '😍', '😭', '😎', '🔥', '💯', '❤️', '👍', '🚀', '💀'].forEach(function (v) { choice(v, function () { sticker = v; }); });
-        if (name === 'Effects') [['None', 'none'], ['Gray', 'grayscale(1)'], ['Sepia', 'sepia(1)'], ['Invert', 'invert(1)'], ['Vivid', 'saturate(2)'], ['Contrast', 'contrast(1.6)'], ['Blur', 'blur(3px)']].forEach(function (v) { choice(v[0], function () { preset = v[1]; colour(); }); });
+        if (name === 'Effects') [['None', 'none'], ['Gray', 'grayscale(1)'], ['Sepia', 'sepia(1)'], ['Invert', 'invert(1)'], ['Vivid', 'saturate(2)'], ['Bright', 'brightness(1.3)'], ['Contrast', 'contrast(1.6)'], ['Blur', 'blur(3px)']].forEach(function (v) { choice(v[0], function () { preset = v[1]; colour(); }); });
         if (name === 'Crop') bar.textContent = 'Drag across the picture. Crop applies to every frame.';
         hintEl.classList.toggle('hidden', name !== 'Cover');
         if (name === 'Cover') {
