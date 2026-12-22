@@ -291,16 +291,17 @@
     text.split('\n').forEach(function (paragraph) {
       var words = paragraph.split(/\s+/).filter(Boolean);
       if (!words.length) { out.push(''); return; }
-      var line = words[0];
-      for (var i = 1; i < words.length; i++) {
-        var test = line + ' ' + words[i];
-        if (lineWidth(ctx, test, ls) <= maxWidth) {
-          line = test;
-        } else {
-          out.push(line);
-          line = words[i];
-        }
-      }
+      var line = '';
+      words.forEach(function (word) {
+        var test = line ? line + ' ' + word : word;
+        if (lineWidth(ctx, test, ls) <= maxWidth) { line = test; return; }
+        if (line) out.push(line);
+        line = '';
+        Array.from(word).forEach(function (c) {      // a word wider than the box continues on the next line
+          if (line && lineWidth(ctx, line + c, ls) > maxWidth) { out.push(line); line = c; }
+          else line += c;
+        });
+      });
       out.push(line);
     });
     return out;
@@ -336,6 +337,8 @@
       bgPad: clampInt(o.bgPad, 0, 60, 25),          // background padding, % of font size
       letterSpacing: clampInt(o.letterSpacing, 0, 30, 0),   // px
       lineSpacing: clampInt(o.lineSpacing, 8, 25, 10),      // tenths of the default line height
+      boxW: clampInt(o.boxW, 10, 100, 94),          // wrap width, % of canvas width
+      scaleY: clampInt(o.scaleY, 50, 300, 100),      // vertical stretch %
       font: TEXT_FONTS[o.font] ? o.font : 'impact',
       bold: o.bold == null ? true : !!o.bold,
       x: clampInt(o.x, 0, 100, 50),
@@ -343,10 +346,13 @@
       start: ms(o.start),
       end: ms(o.end),
       x2: o.x2 == null ? null : clampInt(o.x2, 0, 100, 50),    // where a moving caption finishes
-      y2: o.y2 == null ? null : clampInt(o.y2, 0, 100, 50)
+      y2: o.y2 == null ? null : clampInt(o.y2, 0, 100, 50),
+      anim: /^(fade|bounce|pulse|slide)$/.test(o.anim) ? o.anim : 'none',
+      drag: o.drag !== false
     };
+    L.motion = !!(o.motion || L.anim !== 'none' || L.x2 != null || L.y2 != null);
     if (L.start == null || L.end == null) { L.start = null; L.end = null; }
-    else if (L.end < L.start + 100) L.end = L.start + 100;
+    else if (L.end <= L.start) L.end = L.start + 1;
     return L;
   }
 
@@ -356,13 +362,13 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     var ls = t.letterSpacing;
-    var lines = wrapLines(ctx, t.content.trim(), w * 0.94, ls);
+    var lines = wrapLines(ctx, t.content.trim(), w * t.boxW / 100, ls);
     var lineHeight = t.size * 1.18 * (t.lineSpacing / 10);
     var tw = 0;
     lines.forEach(function (l) { tw = Math.max(tw, lineWidth(ctx, l, ls)); });
     var cx = (t.x / 100) * w;
     var cy = (t.y / 100) * h;
-    var th = (lines.length - 1) * lineHeight + t.size * 1.18;
+    var th = ((lines.length - 1) * lineHeight + t.size * 1.18) * t.scaleY / 100;
     return {
       lines: lines, lineHeight: lineHeight, cx: cx, cy: cy,
       top: cy - ((lines.length - 1) * lineHeight) / 2,
@@ -407,10 +413,13 @@
     ctx.lineJoin = 'round';
     ctx.miterLimit = 2;
     var box = layerBox(ctx, w, h, t);
+    var ky = t.scaleY / 100;
+    if (ky !== 1) { ctx.translate(0, box.cy); ctx.scale(1, ky); ctx.translate(0, -box.cy); }
+    var y0 = box.cy - (box.cy - box.y0) / ky, y1 = box.cy + (box.y1 - box.cy) / ky;   // unstretched edges
     if (t.bg && t.bgA > 0) {
       var pad = t.size * t.bgPad / 100;
       ctx.fillStyle = rgba(t.bg, t.bgA);
-      roundRect(ctx, box.x0 - pad, box.y0 - pad * 0.6, box.x1 - box.x0 + pad * 2, box.y1 - box.y0 + pad * 1.2, Math.min(pad * 1.2, t.size * 0.4));
+      roundRect(ctx, box.x0 - pad, y0 - pad * 0.6, box.x1 - box.x0 + pad * 2, y1 - y0 + pad * 1.2, Math.min(pad * 1.2, t.size * 0.4));
       ctx.fill();
     }
     box.lines.forEach(function (line, i) {
@@ -656,7 +665,7 @@
         var k = z > a ? Math.max(0, Math.min(1, ((timeMs || 0) - a) / (z - a))) : 0;
         L = Object.assign({}, L, { x: L.x + ((L.x2 == null ? L.x : L.x2) - L.x) * k, y: L.y + ((L.y2 == null ? L.y : L.y2) - L.y) * k });
       }
-      if (s.textAnim && s.textAnim !== 'none') animateText(ctx, logicalW, logicalH, L, s, timeMs || 0);
+      if (L.anim !== 'none') animateText(ctx, logicalW, logicalH, L, Object.assign({}, s, { textAnim: L.anim }), timeMs || 0);
       drawText(ctx, logicalW, logicalH, L);
       ctx.restore();
     });
@@ -688,6 +697,7 @@
     if (!frame) return;
     sizePreviewCanvas(s);
     drawComposite(previewCtx, frame, s.w, s.h, s, frameStarts(s)[idx]);
+    placeTextBox(s);
   }
 
   function drawCurrentFrame() {
@@ -696,6 +706,7 @@
     if (!state.frames.length) {
       previewCtx.clearRect(0, 0, s.w, s.h);
       el.emptyPreview.classList.remove('hidden');
+      placeTextBox(s);
       return;
     }
     el.emptyPreview.classList.add('hidden');
@@ -941,27 +952,111 @@
 
   function renderLayerChips() {
     el.textLayers.innerHTML = '';
-    state.texts.forEach(function (L, i) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'chip' + (i === state.selText ? ' active' : '');
-      b.textContent = L.content.trim().slice(0, 14) || ('Text ' + (i + 1));
-      b.addEventListener('click', function () { selectLayer(i); });
-      el.textLayers.appendChild(b);
-    });
+    state.texts.forEach(function (L, i) { el.textLayers.appendChild(layerCard(L, i)); });
     if (state.texts.length < MAX_TEXTS) {
       var add = document.createElement('button');
       add.type = 'button';
       add.className = 'chip add';
       add.textContent = '+ Add text';
       add.addEventListener('click', function () {
-        state.texts.push(newLayer({ y: 50 }));
+        addLayer();
         selectLayer(state.texts.length - 1);
-        el.txtContent.focus();
       });
       el.textLayers.appendChild(add);
     }
     el.txtDelete.textContent = state.texts.length > 1 ? 'Delete this text' : 'Clear text';
+  }
+
+  function frameRange(L, st) {
+    var n = st.length - 1, a = 0, b = n - 1;
+    if (L.start != null) {
+      while (a < n - 1 && st[a] < L.start) a++;
+      while (b > a && st[b] >= L.end) b--;
+    }
+    return [a, b];
+  }
+  function timeFor(a, b, st) { return { start: Math.floor(st[a]), end: Math.floor(st[b + 1]) }; }
+
+  /** New caption takes its turn after the last one (conversation style). */
+  function addLayer() {
+    var next = { y: 50 };
+    if (state.frames.length) {
+      var st = frameStarts(getSettings()), i = state.texts.length - 1, r = frameRange(state.texts[i], st), last = st.length - 2;
+      var a = r[1] + 1, b = last;
+      if (r[1] === last) {
+        if (r[1] > r[0]) {
+          var m = Math.floor((r[0] + r[1]) / 2);
+          Object.assign(state.texts[i], timeFor(r[0], m, st));
+          a = m + 1;
+        } else a = last;
+      }
+      Object.assign(next, timeFor(a, b, st));
+    }
+    state.texts.push(newLayer(next));
+  }
+
+  function layerCard(L, i) {
+    var card = document.createElement('div');
+    card.className = 'tcard' + (i === state.selText ? ' active' : '');
+    var st = state.frames.length ? frameStarts(getSettings()) : null, time = '';
+    if (st) {
+      var r = frameRange(L, st), max = st.length - 2;
+      time = '<div class="trange"><b></b><div>' + [0, 1].map(function (h) {
+        return '<input type="range" data-h="' + h + '" min="0" max="' + max + '" value="' + r[h] + '" aria-label="' + (h ? 'Last' : 'First') + ' frame">';
+      }).join('') + '</div></div>';
+    }
+    card.innerHTML = '<div class="trow"><input type="text" maxlength="120" placeholder="Your caption\u2026">' +
+      '<button type="button" data-gear aria-label="Style">\u2699</button><button type="button" data-del aria-label="Delete text">\u2715</button></div>' + time +
+      '<label class="tcheck"><input type="checkbox" data-c="drag"' + (L.drag ? ' checked' : '') + '>Enable drag/drop &amp; resize</label>' +
+      '<label class="tcheck"><input type="checkbox" data-c="motion"' + (L.motion ? ' checked' : '') + '>Enable motion</label>';
+    var text = card.querySelector('input[type=text]'); text.value = L.content;
+    function label() {
+      var h = card.querySelectorAll('[data-h]');
+      if (h.length) card.querySelector('.trange b').textContent = 'Time range: frame ' + (+h[0].value + 1) + ' to ' + (+h[1].value + 1) + ' of ' + (+h[0].max + 1);
+    }
+    label();
+    function reveal() {
+      if (!state.frames.length) return;
+      stop();
+      var r = frameRange(L, st);
+      if (state.currentIdx < r[0] || state.currentIdx > r[1]) state.currentIdx = r[0];
+      drawCurrentFrame(); showTextBox(true);
+    }
+    function select() {
+      if (state.selText === i) return;
+      state.selText = i; loadLayerIntoInputs();
+      Array.prototype.forEach.call(el.textLayers.querySelectorAll('.tcard'), function (c) { c.classList.toggle('active', c === card); });
+    }
+    function patch(o) {
+      state.texts[i] = L = newLayer(Object.assign({}, L, o));
+      loadLayerIntoInputs(); refreshPreview(); markChanged();
+    }
+    card.addEventListener('click', function (e) { if (!e.target.closest('button')) { select(); if (!e.target.dataset.h) reveal(); } });
+    card.addEventListener('focusin', select);
+    card.addEventListener('input', function (e) {
+      var t = e.target, o = {};
+      select();
+      if (t === text) o.content = t.value;
+      else if (t.dataset.h) {
+        var h = card.querySelectorAll('[data-h]'), moved = +t.dataset.h;
+        if (+h[0].value > +h[1].value) h[1 - moved].value = t.value;
+        o = timeFor(+h[0].value, +h[1].value, st); label();
+        stop(); state.currentIdx = +t.value;
+      } else return;
+      patch(o);
+      if (t.dataset.h) drawCurrentFrame();
+    });
+    card.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.dataset.c === 'drag') patch({ drag: t.checked });
+      else if (t.dataset.c === 'motion') {
+        patch(t.checked ? { motion: true } : { motion: false, anim: 'none', x2: null, y2: null });
+        if (t.checked) { select(); openTextSheet('motion'); }
+      }
+    });
+    card.querySelector('[data-gear]').addEventListener('click', function () { select(); reveal(); openTextSheet('color'); });
+    card.querySelector('[data-del]').addEventListener('click', function () { select(); el.txtDelete.click(); });
+    return card;
   }
 
   function selectLayer(i) {
@@ -1020,7 +1115,92 @@
     return { x: dx * Math.cos(a) - dy * Math.sin(a) + lw / 2, y: dx * Math.sin(a) + dy * Math.cos(a) + lh / 2, lw: lw, lh: lh };
   }
 
+  /* ------------------------------------------------------- transform box
+   * 8 handles over the selected text: corners resize, left/right set the wrap width,
+   * top/bottom stretch the height. Dragging inside the box moves the text (canvas drag). */
+  var textBox = null, textBoxOn = false;
+
+  function showTextBox(on) {
+    textBoxOn = on;
+    if (state.frames.length) placeTextBox(getSettings()); else if (textBox) textBox.classList.add('hidden');
+  }
+
+  function placeTextBox(s) {
+    if (!textBox) return;
+    var cv = el.previewCanvas, L = state.texts[state.selText];
+    var show = textBoxOn && L && L.drag && !state.playing && state.frames.length && L && cv.clientWidth &&
+      layerVisibleAt(L, frameStarts(s)[state.currentIdx] || 0);
+    textBox.classList.toggle('hidden', !show);
+    if (!show) return;
+    if (textBox.parentNode !== cv.parentNode) cv.parentNode.appendChild(textBox);   // the editor moves the canvas
+    var rotated = Math.abs(s.rotation % 180) === 90;
+    var lw = rotated ? s.h : s.w, lh = rotated ? s.w : s.h;
+    var b = layerBox(measureCtx, lw, lh, L);
+    var a = (s.rotation || 0) * Math.PI / 180, dx = b.cx - lw / 2, dy = b.cy - lh / 2;
+    var k = cv.clientWidth / s.w;
+    var x = (s.w / 2 + dx * Math.cos(a) - dy * Math.sin(a)) * k;
+    var y = (s.h / 2 + dx * Math.sin(a) + dy * Math.cos(a)) * k;
+    var bw = Math.max(48, (b.x1 - b.x0) * k + 12), bh = Math.max(48, (b.y1 - b.y0) * k + 8);
+    textBox.style.width = bw + 'px';
+    textBox.style.height = bh + 'px';
+    textBox.style.left = (cv.offsetLeft + cv.clientLeft + x - bw / 2) + 'px';
+    textBox.style.top = (cv.offsetTop + cv.clientTop + y - bh / 2) + 'px';
+    textBox.style.transform = 'rotate(' + (s.rotation || 0) + 'deg)';
+  }
+
+  function bindTextBox() {
+    textBox = document.createElement('div');
+    textBox.id = 'textBox';
+    textBox.className = 'hidden';
+    // sides first, so that the corners sit on top when the box is small
+    ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'].forEach(function (dir) {
+      var h = document.createElement('i');
+      h.setAttribute('data-h', dir);
+      textBox.appendChild(h);
+    });
+    el.previewCanvas.parentNode.appendChild(textBox);
+    var grip = null;
+    textBox.addEventListener('pointerdown', function (e) {
+      var dir = e.target.getAttribute('data-h');
+      if (!dir) return;
+      e.preventDefault();
+      e.stopPropagation();
+      stop();
+      var s = getSettings(), p = toLogical(e, s), L = selLayer();
+      var b = layerBox(measureCtx, p.lw, p.lh, L);
+      grip = {
+        dir: dir, cx: b.cx, cy: b.cy, size: L.size, boxW: L.boxW, scaleY: L.scaleY,
+        textW: (b.x1 - b.x0) / p.lw * 100,
+        dx: Math.max(8, Math.abs(p.x - b.cx)), dy: Math.max(8, Math.abs(p.y - b.cy)),
+        dist: Math.max(8, Math.hypot(p.x - b.cx, p.y - b.cy))
+      };
+      e.target.setPointerCapture(e.pointerId);
+    });
+    textBox.addEventListener('pointermove', function (e) {
+      if (!grip) return;
+      var s = getSettings(), p = toLogical(e, s), L = selLayer();
+      if (grip.dir.length === 2) {                 // corner: resize, keeping the line breaks
+        var k = Math.hypot(p.x - grip.cx, p.y - grip.cy) / grip.dist;
+        L.size = Math.max(8, Math.min(300, Math.round(grip.size * k)));
+        L.boxW = Math.max(10, Math.min(100, Math.ceil(Math.max(grip.boxW, grip.textW + 1) * L.size / grip.size)));
+        if (L.size === grip.size) L.boxW = grip.boxW;
+      } else if (grip.dir === 'e' || grip.dir === 'w') {
+        L.boxW = Math.max(10, Math.min(100, Math.round(grip.textW * Math.abs(p.x - grip.cx) / grip.dx)));
+      } else {
+        L.scaleY = Math.max(50, Math.min(300, Math.round(grip.scaleY * Math.abs(p.y - grip.cy) / grip.dy)));
+      }
+      if (ts) tsSync();
+      refreshPreview();
+      markChanged();
+    });
+    function release() { grip = null; }
+    textBox.addEventListener('pointerup', release);
+    textBox.addEventListener('pointercancel', release);
+    if (window.ResizeObserver) new ResizeObserver(function () { showTextBox(textBoxOn); }).observe(el.previewCanvas);
+  }
+
   function bindText() {
+    bindTextBox();
     ['txtContent', 'txtX', 'txtY'].forEach(function (id) {
       el[id].addEventListener('input', function () {
         writeLayerFromInputs();
@@ -1071,17 +1251,20 @@
       var t = frameStarts(s)[state.currentIdx] || 0;
       for (var i = state.texts.length - 1; i >= 0; i--) {
         var L = state.texts[i];
-        if (!layerVisibleAt(L, t)) continue;
+        if (!layerVisibleAt(L, t) || (ts && i !== ts.idx) || L.drag === false) continue;
         var b = layerBox(measureCtx, p.lw, p.lh, L);
         var pad = 12;
         if (p.x >= b.x0 - pad && p.x <= b.x1 + pad && p.y >= b.y0 - pad && p.y <= b.y1 + pad) {
           e.preventDefault();
           if (i !== state.selText) selectLayer(i);
+          stop();
+          showTextBox(true);
           drag = { dx: p.x - b.cx, dy: p.y - b.cy, sx: e.clientX, sy: e.clientY, moved: false };
           el.previewCanvas.setPointerCapture(e.pointerId);
           return;
         }
       }
+      if (!ts) showTextBox(false);       // tapped outside the text
     });
     el.previewCanvas.addEventListener('pointermove', function (e) {
       if (!drag) return;
@@ -1890,7 +2073,7 @@
   /** Browsers download the file; the Android app hands it to the share sheet. */
   async function deliverBlob(blob, name, kind) {
     var gallery = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.GallerySaver;
-    if (isNative() && gallery && /\.(mp4|webm|jpe?g|png)$/i.test(name)) {
+    if (isNative() && gallery && /\.(mp4|webm|jpe?g|png|gif|webp)$/i.test(name)) {
       try {
         await gallery.save({ data: await blobToBase64(blob), name: name });
         toast(kind + ' saved to your gallery (GIF Studio folder).', 'ok');
@@ -2403,7 +2586,7 @@
   var SWATCHES = ['#2fb5e8', '#a864c8', '#99cc00', '#ffb830', '#e91e63', '#673ab7', '#9c34c8',
                   '#5a9a00', '#ff8800', '#cc0000', '#ffffff', '#cccccc', '#000000', 'rainbow'];
   var TS_TARGET = { color: { c: 'color', a: 'colorA' }, stroke: { c: 'stroke', a: 'strokeA' }, fill: { c: 'bg', a: 'bgA' } };
-  var STYLE_KEYS = ['color', 'colorA', 'stroke', 'strokeA', 'strokeW', 'bg', 'bgA', 'bgPad', 'letterSpacing', 'lineSpacing', 'font', 'bold', 'size'];
+  var STYLE_KEYS = ['color', 'colorA', 'stroke', 'strokeA', 'strokeW', 'bg', 'bgA', 'bgPad', 'letterSpacing', 'lineSpacing', 'font', 'bold', 'size', 'boxW', 'scaleY'];
   var RECENT_KEY = 'gifstudio.recentTextStyles';
   var ts = null;                     // { idx, snap, tab, isNew } while the sheet is open
 
@@ -2477,6 +2660,15 @@
     });
   }
 
+  function tsRenderMotion() {
+    var L = tsLayer(), pane = el.textSheet.querySelector('[data-pane="motion"]');
+    function slide(k, label, v) { return '<label>' + label + '<input type="range" data-m="' + k + '" min="0" max="100" value="' + v + '"></label>'; }
+    pane.innerHTML = '<label>Effect<select data-m="anim">' + ['none', 'fade', 'bounce', 'pulse', 'slide'].map(function (v) {
+      return '<option value="' + v + '"' + (L.anim === v ? ' selected' : '') + '>' + v.charAt(0).toUpperCase() + v.slice(1) + '</option>';
+    }).join('') + '</select></label>' +
+      slide('x2', 'Move to: left / right', L.x2 == null ? L.x : L.x2) + slide('y2', 'Move to: up / down', L.y2 == null ? L.y : L.y2);
+  }
+
   function tsShowTab(tab) {
     if (el.colorPop) el.colorPop.classList.add('hidden');
     ts.tab = tab;
@@ -2487,6 +2679,7 @@
       p.classList.toggle('on', p.getAttribute('data-pane') === tab);
     });
     if (tab === 'recent') tsRenderRecent();
+    if (tab === 'motion') tsRenderMotion();
     tsSync();
     Array.prototype.forEach.call(el.textSheet.querySelectorAll('.ts-pane.on .cmp-slider'), function (sl) { paintRuler(sl, sl.querySelector('input')); });
     if (TS_TARGET[tab]) tsDrawPicker();
@@ -2555,6 +2748,7 @@
     tsShowTab(ts.tab);
     document.body.style.paddingBottom = 'calc(' + el.textSheet.offsetHeight + 'px + env(safe-area-inset-bottom))';
     if (panel) panel.scrollIntoView({ block: 'start' });
+    showTextBox(true);
     if (opts.focusText) setTimeout(function () { el.tsText.focus(); }, 80);
   }
 
@@ -2569,6 +2763,7 @@
       state.texts[ts.idx] = newLayer(ts.snap);
     }
     ts = null;
+    showTextBox(false);
     document.activeElement && document.activeElement.blur && document.activeElement.blur();
     hideModal(el.textSheet);
     document.body.classList.remove('sheet-open');
@@ -2584,7 +2779,7 @@
     var isNew = false;
     if (selLayer().content.trim()) {
       if (state.texts.length >= MAX_TEXTS) { toast('You can have up to ' + MAX_TEXTS + ' texts.', 'warn'); return; }
-      state.texts.push(newLayer({ y: 50 }));
+      addLayer();
       state.selText = state.texts.length - 1;
       isNew = true;
       loadLayerIntoInputs();
@@ -2704,8 +2899,16 @@
     pop.addEventListener('click', function (e) { if (e.target === pop) pop.classList.add('hidden'); });
     [el.tsOk, el.tsCancel].forEach(function (b) { b.addEventListener('click', function () { pop.classList.add('hidden'); }); });
 
+    el.textSheet.querySelector('[data-pane="motion"]').addEventListener('input', function (e) {
+      var k = e.target.dataset.m;
+      if (!ts || !k) return;
+      var o = { motion: true }; o[k] = e.target.value;
+      state.texts[ts.idx] = newLayer(Object.assign({}, tsLayer(), o));
+      renderLayerChips(); refreshPreview(); markChanged();
+    });
+
     // Words under the icons, so the tabs and sliders explain themselves.
-    var tabs = { recent: 'Recent', color: 'Text', stroke: 'Outline', fill: 'Background', font: 'Font' };
+    var tabs = { recent: 'Recent', color: 'Text', stroke: 'Outline', fill: 'Background', font: 'Font', motion: 'Motion' };
     Array.prototype.forEach.call(el.textSheet.querySelectorAll('.ts-tabs button'), function (b) {
       var s = document.createElement('small'); s.textContent = tabs[b.getAttribute('data-tab')] || ''; b.appendChild(s);
     });
@@ -2856,6 +3059,8 @@
     var src = settings || {};
     var arr = Array.isArray(src.texts) ? src.texts : (src.text ? [src.text] : d.settings.texts);   // src.text = projects saved before text layers
     state.texts = arr.slice(0, MAX_TEXTS).map(newLayer);
+    if (src.textAnim && src.textAnim !== 'none') state.texts = state.texts.map(function (t) { return newLayer(Object.assign({}, t, { anim: src.textAnim })); });
+    state.textAnim = 'none';
     if (!state.texts.length) state.texts = [newLayer()];
     state.selText = 0;
     loadLayerIntoInputs();
@@ -3771,7 +3976,7 @@
       var panel = g[1].closest('.panel'); cfg.lastChild.appendChild(panel);
       var tab = document.createElement('button'); tab.textContent = g[0];
       tab.addEventListener('click', function () {
-        stop(); cfg.querySelector('b').textContent = g[0] === 'Layers' ? 'Text layers and timing' : g[0];
+        stop(); if (g[0] === 'Layers') renderLayerChips(); cfg.querySelector('b').textContent = g[0] === 'Layers' ? 'Text layers and timing' : g[0];
         groups.forEach(function (o) { o.hidden = o !== panel; });
         cfg.classList.remove('hidden'); document.body.classList.add('cfg-open'); drawCurrentFrame();
       });
@@ -3826,7 +4031,7 @@
       el.delay.addEventListener('input', sync);
       sync();
     })();
-    $('cfgClose').addEventListener('click', function () { cfg.classList.add('hidden'); document.body.classList.remove('cfg-open'); });
+    $('cfgClose').addEventListener('click', function () { cfg.classList.add('hidden'); document.body.classList.remove('cfg-open'); showTextBox(false); });
     var mm = document.createElement('div'); mm.id = 'memeSheet'; mm.className = 'hidden';
     mm.innerHTML = '<header><button type="button" id="mmCancel" aria-label="Cancel">✕</button><b>Meme Maker</b><button type="button" id="mmOk" aria-label="Apply">✓</button></header>' +
       '<div class="mm-stage"><canvas></canvas></div><div class="mm-form">' +
@@ -4037,7 +4242,7 @@
     ['None', 'Fade', 'Bounce', 'Pulse', 'Slide'].forEach(function (name) {
       var b = document.createElement('button'); b.textContent = name; b.className = name === 'None' ? 'on' : '';
       b.addEventListener('click', function () {
-        state.textAnim = name.toLowerCase();
+        var cur = selLayer(); cur.anim = name.toLowerCase(); cur.motion = cur.anim !== 'none' || cur.x2 != null || cur.y2 != null; renderLayerChips();
         Array.prototype.forEach.call(anim.children, function (o) { o.classList.toggle('on', o === b); });
         if (!state.texts.some(function (t) { return (t.content || '').trim(); })) toast('Add some text first with the Text tool.', 'warn');
         refreshPreview(); markChanged();

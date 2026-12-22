@@ -376,7 +376,7 @@ body {
 .ts-icon:active { background: rgba(44, 49, 80, .1); }
 .ts-input { flex: 1; min-width: 0; height: 40px; border: 1px solid #dcdce3; border-radius: 999px; padding: 0 16px; background: #fff; color: var(--ts-ink); font-size: 1rem; outline: none; }
 .ts-input:focus { border-color: var(--ts-accent); box-shadow: 0 0 0 3px rgba(107, 99, 242, .18); }
-.ts-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 4px 10px 12px; background: #fafafa; }
+.ts-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 4px 10px 12px; background: #fafafa; }
 .ts-tabs button { height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--ts-ink); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .ts-tabs button svg { width: 26px; height: 26px; }
 .ts-tabs button[aria-selected="true"] { background: #dcdcde; color: var(--ts-pink); }
@@ -1518,3 +1518,25 @@ html[data-theme="comic"] .hm-cards button:first-child { background: #e63946 !imp
 .ex-opts[hidden] { display: none; }
 .ex-shrink { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; }
 .ex-opts .sz-row { flex-wrap: wrap; overflow: visible; }
+
+/* Text transform box: only the handles take touches, so dragging inside still moves the text. */
+:has(> #textBox) { position: relative; }
+#textBox { position: absolute; z-index: 5; box-sizing: border-box; border: 2px dashed #fff; outline: 1px solid rgba(0,0,0,.6); pointer-events: none; }
+#textBox.hidden { display: none; }
+#textBox i { position: absolute; width: 32px; height: 32px; margin: -17px; pointer-events: auto; touch-action: none; }
+#textBox i::after { content: ''; position: absolute; left: 9px; top: 9px; width: 14px; height: 14px; box-sizing: border-box; background: #fff; border: 2px solid #111; border-radius: 3px; }
+#textBox [data-h*="n"] { top: 0; }
+#textBox [data-h*="s"] { top: 100%; }
+#textBox [data-h*="w"] { left: 0; }
+#textBox [data-h*="e"] { left: 100%; }
+#textBox [data-h="n"], #textBox [data-h="s"] { left: 50%; }
+#textBox [data-h="e"], #textBox [data-h="w"] { top: 50%; }
+
+/* per-caption boxes */
+#textLayers .tcard{width:100%;background:#fff;color:#141414;border:2px solid #141414;padding:8px}
+#textLayers .tcard.active{border-color:#e8480c;box-shadow:0 0 0 2px #e8480c}
+.trow{display:flex;gap:6px}.trow input[type=text]{flex:1;min-width:0;border:1px solid #999;padding:6px;color:#141414;background:#fff}
+.trow input[type=color]{width:34px;height:38px;padding:0}.trow button{width:34px}
+.trange{margin:8px 0}.trange div{position:relative;height:56px}
+.trange input{position:absolute;left:0;width:100%;top:0}.trange input[data-h="1"]{top:28px}
+.tcheck{display:flex;gap:8px;padding:5px 0}.tmotion label{display:block}.tmotion input,.tmotion select{width:100%}
