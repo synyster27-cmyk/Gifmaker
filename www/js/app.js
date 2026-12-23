@@ -326,6 +326,10 @@
     function ms(v) { return v == null || isNaN(parseFloat(v)) ? null : Math.max(0, Math.round(parseFloat(v))); }
     var L = {
       content: String(o.content || '').slice(0, 120),
+      kind: /^(sticker|photo|gif)$/.test(o.kind) ? o.kind : 'text',
+      src: /^data:image\//.test(o.src) ? o.src : null,
+      ratio: o.ratio > 0 ? +o.ratio : 1,
+      anims: Array.isArray(o.anims) ? o.anims : null,   // GIF layer: [{src, ms}]
       size: clampInt(o.size, 8, 300, 36),
       color: hex(o.color, '#ffffff'),
       stroke: hex(o.stroke, '#000000'),
@@ -358,6 +362,10 @@
 
   /** Lay one text layer out in a w x h logical canvas. ctx font state is set as a side effect. */
   function layerBox(ctx, w, h, t) {
+    if (t.kind === 'photo' || t.kind === 'gif') {
+      var pw = t.size * 4, ph = pw * t.ratio * t.scaleY / 100, px = t.x / 100 * w, py = t.y / 100 * h;
+      return { lines: [], lineHeight: 0, cx: px, cy: py, top: py, x0: px - pw / 2, x1: px + pw / 2, y0: py - ph / 2, y1: py + ph / 2 };
+    }
     ctx.font = (t.bold ? 'bold ' : '') + t.size + 'px ' + TEXT_FONTS[t.font].stack;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -408,7 +416,18 @@
     ctx.textAlign = 'center';
   }
 
-  function drawText(ctx, w, h, t) {
+  var photoCache = {};
+  function photoFor(src) {
+    var img = photoCache[src];
+    if (!img) {
+      img = photoCache[src] = new Image();
+      img.onload = function () { refreshPreview(); };
+      img.src = src || '';
+    }
+    return img;
+  }
+
+  function drawText(ctx, w, h, t, time) {
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.miterLimit = 2;
@@ -416,6 +435,18 @@
     var ky = t.scaleY / 100;
     if (ky !== 1) { ctx.translate(0, box.cy); ctx.scale(1, ky); ctx.translate(0, -box.cy); }
     var y0 = box.cy - (box.cy - box.y0) / ky, y1 = box.cy + (box.y1 - box.cy) / ky;   // unstretched edges
+    if (t.kind === 'photo' || t.kind === 'gif') {
+      var src = t.src;
+      if (t.anims) {                       // loop the GIF on the preview/export clock
+        t.anims.forEach(function (f) { photoFor(f.src); });
+        var at = Math.max(0, (time || 0) - (t.start || 0)) % t.anims.reduce(function (n, f) { return n + f.ms; }, 0);
+        src = t.anims.find(function (f) { at -= f.ms; return at < 0; }).src;
+      }
+      var img = photoFor(src);
+      if (img.complete && img.naturalWidth) ctx.drawImage(img, box.x0, y0, box.x1 - box.x0, y1 - y0);
+      ctx.restore();
+      return;
+    }
     if (t.bg && t.bgA > 0) {
       var pad = t.size * t.bgPad / 100;
       ctx.fillStyle = rgba(t.bg, t.bgA);
@@ -666,7 +697,7 @@
         L = Object.assign({}, L, { x: L.x + ((L.x2 == null ? L.x : L.x2) - L.x) * k, y: L.y + ((L.y2 == null ? L.y : L.y2) - L.y) * k });
       }
       if (L.anim !== 'none') animateText(ctx, logicalW, logicalH, L, Object.assign({}, s, { textAnim: L.anim }), timeMs || 0);
-      drawText(ctx, logicalW, logicalH, L);
+      drawText(ctx, logicalW, logicalH, L, timeMs || 0);
       ctx.restore();
     });
     ctx.restore();
@@ -950,21 +981,139 @@
 
   function selLayer() { return state.texts[state.selText] || state.texts[0]; }
 
+  var STICKERS = ['😂', '😍', '😭', '😎', '🔥', '💯', '❤️', '👍', '🚀', '💀'];
+
   function renderLayerChips() {
     el.textLayers.innerHTML = '';
-    state.texts.forEach(function (L, i) { el.textLayers.appendChild(layerCard(L, i)); });
-    if (state.texts.length < MAX_TEXTS) {
-      var add = document.createElement('button');
-      add.type = 'button';
-      add.className = 'chip add';
-      add.textContent = '+ Add text';
-      add.addEventListener('click', function () {
-        addLayer();
-        selectLayer(state.texts.length - 1);
-      });
-      el.textLayers.appendChild(add);
+    var bar = document.createElement('div'); bar.className = 'ladd';
+    var picks = document.createElement('div'); picks.className = 'lpicks hidden';
+    var frame = '<rect x="3" y="5" width="15" height="15" rx="2"/><path d="m4 18 5-6 4 4 2-2 3 3M19 2v6M16 5h6"/>';
+    [['Add text', '<path d="M5 5h14v14H5zM9 16l3-8 3 8M10 13.5h4"/>', addTextLayer],
+     ['Add sticker', '<circle cx="12" cy="12" r="9"/><path d="M8 14q4 4 8 0M9 9v1M15 9v1"/>', function () { picks.classList.toggle('hidden'); }],
+     ['Add photo', frame, pickPhoto],
+     ['Add GIF', frame + '<text x="2" y="4" font-size="6" fill="currentColor" stroke="none">GIF</text>', pickGif],
+     ['Remove all', '<path d="M6 6l12 12M18 6 6 18"/>', clearLayers]].forEach(function (v) {
+      var btn = document.createElement('button'); btn.type = 'button'; btn.setAttribute('aria-label', v[0]); btn.title = v[0];
+      btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + v[1] + '</svg>';
+      btn.addEventListener('click', v[2]); bar.appendChild(btn);
+    });
+    STICKERS.forEach(function (ch) {
+      var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = ch;
+      btn.addEventListener('click', function () { addMedia({ kind: 'sticker', content: ch, strokeW: 0 }); });
+      picks.appendChild(btn);
+    });
+    var top = document.createElement('div'); top.className = 'ltop';
+    top.appendChild(playRow()); top.appendChild(bar); top.appendChild(picks);
+    el.textLayers.appendChild(top);
+    state.texts.forEach(function (L, i) {
+      if (state.texts.length === 1 && !L.content.trim()) return;     // nothing added yet
+      el.textLayers.appendChild(layerCard(L, i));
+    });
+  }
+
+  var playTimer = 0;
+  /** Play / pause and a scrubber inside Decorate, so a layer can be added at an exact moment. */
+  function playRow() {
+    var row = document.createElement('div'); row.className = 'lplay';
+    row.innerHTML = '<button type="button" aria-label="Play or pause"></button><input type="range" min="0" step="1" aria-label="Frame"><b></b><button type="button" aria-label="Close">\u2713</button>';
+    var btn = row.firstChild, bar = row.querySelector('input'), num = row.querySelector('b');
+    function sync() {
+      btn.textContent = state.playing ? '\u275A\u275A' : '\u25B6';
+      bar.max = Math.max(0, state.frames.length - 1); bar.value = state.currentIdx;
+      num.textContent = state.frames.length ? (state.currentIdx + 1) + '/' + state.frames.length : '0/0';
     }
-    el.txtDelete.textContent = state.texts.length > 1 ? 'Delete this text' : 'Clear text';
+    btn.addEventListener('click', function () { if (state.playing) stop(); else if (state.frames.length) play(); sync(); });
+    bar.addEventListener('input', function () { stop(); state.currentIdx = +bar.value; drawCurrentFrame(); showTextBox(true); sync(); });
+    row.lastChild.addEventListener('click', function () { stop(); var c = document.getElementById('cfgClose'); if (c) c.click(); });
+    clearInterval(playTimer); playTimer = setInterval(sync, 100); sync();
+    return row;
+  }
+  /** A new layer starts where the preview is paused. A GIF also keeps its own length. */
+  function timeFromHere(length) {
+    var st = frameStarts(getSettings()), r = trimRange(), a = Math.max(r.s, Math.min(state.currentIdx, r.e));
+    var end = st[r.e + 1];
+    if (length) end = Math.min(end, st[a] + length);
+    else if (a === r.s) return { start: null, end: null };
+    return { start: Math.floor(st[a]), end: Math.floor(end) };
+  }
+
+  function full() {
+    if (state.texts.length < MAX_TEXTS) return false;
+    toast('You can have up to ' + MAX_TEXTS + ' layers.', 'warn');
+    return true;
+  }
+  function addTextLayer() {
+    if (!state.frames.length) return toast('Add some frames first.', 'warn');
+    stop();
+    var lone = state.texts.length === 1 && !state.texts[0].content.trim();
+    var when = timeFromHere();
+    if (!lone) {
+      if (full()) return;
+      if (when.start == null) addLayer(); else state.texts.push(newLayer(Object.assign({ y: 50 }, when)));
+    } else state.texts = [newLayer(when)];
+    state.selText = state.texts.length - 1;
+    loadLayerIntoInputs(); renderLayerChips();
+    openTextSheet('color', { isNew: true, focusText: true });
+  }
+  /** Stickers and photos start in the middle and last the whole GIF. */
+  function addMedia(o) {
+    if (!state.frames.length) return toast('Add some frames first.', 'warn');
+    var lone = state.texts.length === 1 && !state.texts[0].content.trim();
+    if (!lone && full()) return;
+    var cv = el.previewCanvas;
+    stop();
+    var length = o.anims ? o.anims.reduce(function (n, f) { return n + f.ms; }, 0) : 0;
+    Object.assign(o, timeFromHere(length));
+    var L = newLayer(Object.assign({ x: 50, y: 50, size: Math.round(Math.min(cv.width, cv.height) / (o.kind === 'sticker' ? 4 : 10)) }, o));
+    if (lone) state.texts = [L]; else state.texts.push(L);
+    selectLayer(state.texts.length - 1);
+    showTextBox(true); markChanged();
+  }
+  async function clearLayers() {
+    if (!state.texts.some(function (L) { return L.content.trim(); })) return;
+    if (!await ask('Remove all text, stickers, photos and GIFs?')) return;
+    state.texts = [newLayer()]; selectLayer(0); markChanged();
+  }
+  function pickGif() {
+    var input = document.createElement('input'); input.type = 'file'; input.accept = 'image/gif';
+    input.addEventListener('change', async function () {
+      var file = input.files[0]; if (!file) return;
+      try {
+        var dec = GifDecoder.open(await file.arrayBuffer()), anims = [], f;
+        var k = Math.min(1, 240 / Math.max(dec.width, dec.height)), step = Math.ceil(dec.frameCount / 40);
+        var full = document.createElement('canvas'), c = document.createElement('canvas');
+        full.width = dec.width; full.height = dec.height;
+        c.width = Math.max(1, Math.round(dec.width * k)); c.height = Math.max(1, Math.round(dec.height * k));
+        dec.reset();
+        for (var i = 0; i < dec.frameCount && (f = dec.next()); i++) {
+          var ms = f.delay > 10 ? f.delay : 100;
+          if (i % step) { anims[anims.length - 1].ms += ms; continue; }
+          full.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(f.rgba), dec.width, dec.height), 0, 0);
+          c.getContext('2d').clearRect(0, 0, c.width, c.height);
+          c.getContext('2d').drawImage(full, 0, 0, c.width, c.height);
+          anims.push({ src: c.toDataURL('image/png'), ms: ms });
+        }
+        addMedia({ kind: 'gif', content: 'gif', src: anims[0].src, anims: anims, ratio: c.height / c.width });
+      } catch (e) { toast('Could not open that GIF.', 'warn'); }
+    });
+    input.click();
+  }
+  function pickPhoto() {
+    var input = document.createElement('input'); input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp';
+    input.addEventListener('change', function () {
+      var file = input.files[0]; if (!file) return;
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, 600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        addMedia({ kind: 'photo', content: 'photo', src: c.toDataURL('image/png'), ratio: c.height / c.width });
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); toast('Could not open that picture.', 'warn'); };
+      img.src = url;
+    });
+    input.click();
   }
 
   function frameRange(L, st) {
@@ -1001,18 +1150,21 @@
     var st = state.frames.length ? frameStarts(getSettings()) : null, time = '';
     if (st) {
       var r = frameRange(L, st), max = st.length - 2;
-      time = '<div class="trange"><b></b><div>' + [0, 1].map(function (h) {
+      time = '<div class="trange"><div>' + [0, 1].map(function (h) {
         return '<input type="range" data-h="' + h + '" min="0" max="' + max + '" value="' + r[h] + '" aria-label="' + (h ? 'Last' : 'First') + ' frame">';
       }).join('') + '</div></div>';
     }
-    card.innerHTML = '<div class="trow"><input type="text" maxlength="120" placeholder="Your caption\u2026">' +
-      '<button type="button" data-gear aria-label="Style">\u2699</button><button type="button" data-del aria-label="Delete text">\u2715</button></div>' + time +
-      '<label class="tcheck"><input type="checkbox" data-c="drag"' + (L.drag ? ' checked' : '') + '>Enable drag/drop &amp; resize</label>' +
-      '<label class="tcheck"><input type="checkbox" data-c="motion"' + (L.motion ? ' checked' : '') + '>Enable motion</label>';
-    var text = card.querySelector('input[type=text]'); text.value = L.content;
+    card.innerHTML = '<div class="lrow"><button type="button" data-lock></button><button type="button" data-gear aria-label="Edit layer"></button>' +
+      '<b data-n="0"></b>' + time + '<b data-n="1"></b><button type="button" data-del aria-label="Delete layer">\u2715</button></div>';
+    var lock = card.querySelector('[data-lock]'), thumb = card.querySelector('[data-gear]');
+    function lockIcon() { lock.textContent = L.drag ? '🔓' : '🔒'; lock.setAttribute('aria-label', L.drag ? 'Lock position' : 'Unlock position'); }
+    lockIcon();
+    lock.addEventListener('click', function () { select(); patch({ drag: !L.drag }); lockIcon(); showTextBox(true); });
+    if (L.kind === 'photo' || L.kind === 'gif') { var pic = document.createElement('img'); pic.src = L.src; pic.alt = 'Photo'; thumb.appendChild(pic); }
+    else thumb.textContent = L.kind === 'sticker' ? L.content : L.content.trim().slice(0, 6) || 'Aa';
     function label() {
       var h = card.querySelectorAll('[data-h]');
-      if (h.length) card.querySelector('.trange b').textContent = 'Time range: frame ' + (+h[0].value + 1) + ' to ' + (+h[1].value + 1) + ' of ' + (+h[0].max + 1);
+      if (h.length) [0, 1].forEach(function (n) { card.querySelector('[data-n="' + n + '"]').textContent = +h[n].value + 1; });
       if (h.length) [0, 1].forEach(function (n) { card.querySelector('.trange div').style.setProperty('--p' + n, (+h[n].value / (+h[0].max || 1))); });
     }
     label();
@@ -1037,8 +1189,7 @@
     card.addEventListener('input', function (e) {
       var t = e.target, o = {};
       select();
-      if (t === text) o.content = t.value;
-      else if (t.dataset.h) {
+      if (t.dataset.h) {
         var h = card.querySelectorAll('[data-h]'), moved = +t.dataset.h;
         if (+h[0].value > +h[1].value) h[1 - moved].value = t.value;
         o = timeFor(+h[0].value, +h[1].value, st); label();
@@ -1047,15 +1198,7 @@
       patch(o);
       if (t.dataset.h) drawCurrentFrame();
     });
-    card.addEventListener('change', function (e) {
-      var t = e.target;
-      if (t.dataset.c === 'drag') patch({ drag: t.checked });
-      else if (t.dataset.c === 'motion') {
-        patch(t.checked ? { motion: true } : { motion: false, anim: 'none', x2: null, y2: null });
-        if (t.checked) { select(); openTextSheet('motion'); }
-      }
-    });
-    card.querySelector('[data-gear]').addEventListener('click', function () { select(); reveal(); openTextSheet('color'); });
+    thumb.addEventListener('click', function () { select(); reveal(); openTextSheet(L.kind === 'text' ? 'color' : 'motion'); });
     card.querySelector('[data-del]').addEventListener('click', function () { select(); el.txtDelete.click(); });
     return card;
   }
@@ -1133,6 +1276,7 @@
       layerVisibleAt(L, frameStarts(s)[state.currentIdx] || 0);
     textBox.classList.toggle('hidden', !show);
     if (!show) return;
+    textBox.classList.toggle('corners', L.kind !== 'text');
     if (textBox.parentNode !== cv.parentNode) cv.parentNode.appendChild(textBox);   // the editor moves the canvas
     var rotated = Math.abs(s.rotation % 180) === 90;
     var lw = rotated ? s.h : s.w, lh = rotated ? s.w : s.h;
@@ -2747,6 +2891,7 @@
     ts = { idx: state.selText, snap: Object.assign({}, selLayer()), tab: tab || 'color', isNew: !!opts.isNew };
     stop();
     document.body.classList.add('sheet-open');
+    el.textSheet.classList.toggle('ts-media', selLayer().kind !== 'text');
     showModal(el.textSheet);
     var panel = el.previewCanvas.closest('.panel');
     if (panel) panel.classList.add('sheet-target');
@@ -2761,7 +2906,7 @@
   function closeTextSheet(commit) {
     if (!ts) return;
     if (commit) {
-      if (tsLayer().content.trim()) saveRecent(tsLayer());
+      if (tsLayer().kind === 'text' && tsLayer().content.trim()) saveRecent(tsLayer());
     } else if (ts.isNew) {
       if (state.texts.length > 1) state.texts.splice(ts.idx, 1); else state.texts[0] = newLayer();
       state.selText = Math.min(state.selText, state.texts.length - 1);
@@ -2887,7 +3032,9 @@
         el.tsText.blur(); card.querySelector('h3').textContent = names[tab]; pop.classList.remove('hidden'); tsSync();
       });
       var pane = el.textSheet.querySelector('.ts-pane[data-pane="' + tab + '"]');
-      pane.insertBefore(b, pane.firstChild); chips.push(b.firstChild);
+      b.setAttribute('aria-label', names[tab]);
+      var row = pane.querySelector('.ts-row'); row.classList.add('has-sw');   // colour circle shares the slider's line
+      row.insertBefore(b, row.firstChild); chips.push(b.firstChild);
     });
     el.paintSwatch = function (hex) {
       chips.forEach(function (c) { c.style.background = hex || 'transparent'; });
@@ -2935,15 +3082,11 @@
       tsRenderMotion(); renderLayerChips(); refreshPreview(); markChanged();
     });
 
-    // Words under the icons, so the tabs and sliders explain themselves.
-    var tabs = { recent: 'Recent', color: 'Text', stroke: 'Outline', fill: 'Background', font: 'Font', motion: 'Motion' };
-    Array.prototype.forEach.call(el.textSheet.querySelectorAll('.ts-tabs button'), function (b) {
-      var s = document.createElement('small'); s.textContent = tabs[b.getAttribute('data-tab')] || ''; b.appendChild(s);
-    });
-    [['tsLetterSlider', 'Letter spacing'], ['tsLineSlider', 'Line spacing'], ['tsStrokeWSlider', 'Outline width'], ['tsPadSlider', 'Padding'], ['tsSizeSlider', 'Text size']].forEach(function (p) {
-      var s = document.createElement('small'); s.className = 'cp-cap'; s.textContent = p[1];
-      $(p[0]).parentNode.insertAdjacentElement('beforebegin', s);
-    });
+    // Bold sits at the end of a single swipeable row of fonts.
+    var fontRow = document.createElement('div'); fontRow.className = 'ts-fontrow';
+    var fonts = $('tsFonts'), bold = $('tsBold').parentNode;
+    fonts.parentNode.insertBefore(fontRow, fonts); fontRow.appendChild(fonts); fontRow.appendChild(bold);
+    bold.querySelector('span').textContent = 'B'; $('tsBold').setAttribute('aria-label', 'Bold');
 
     // With the keyboard up, show only the text box.
     var tallest = window.innerHeight;
@@ -3775,7 +3918,7 @@
     { id: 'default', name: 'Default', hint: 'Soft pastel colours', meta: null },
     { id: 'arcade', name: '90s Arcade', hint: 'Neon cabinet, scanlines, sounds and high score', meta: '#14123a' },
     { id: 'skate', name: 'Skate', hint: 'Checkerboard, grip tape and skate decks', meta: '#141414' },
-    { id: 'comic', name: 'Comic', hint: 'Halftone dots, thick outlines and speech bubbles', meta: '#ffd60a' },
+    { id: 'comic', name: 'Pixel Quest', hint: '8-bit grass tiles and dialog boxes', meta: '#6860f8' },
     { id: 'retro', name: 'Retro', hint: 'Cream paper, chunky outlines, monospace type', meta: '#f3e6c4' }
   ];
   var GEAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
@@ -3963,7 +4106,7 @@
     });
 
     // Decorate: one tab holding every tool that adds something on top of the picture.
-    var DECO = ['Text', 'Captions', 'Layers', 'Stickers', 'Draw', 'Eraser', 'Overlays', 'Filters', 'Effects', 'Animate', 'Motion'];
+    var DECO = ['Text', 'Layers', 'Stickers'];   // replaced by the add buttons; the rest stay on the main bar
     var deco = document.createElement('div'); deco.className = 'ed-deco hidden'; ctx.appendChild(deco);
 
     var videoMark = null;
@@ -4004,7 +4147,7 @@
       var panel = g[1].closest('.panel'); cfg.lastChild.appendChild(panel);
       var tab = document.createElement('button'); tab.textContent = g[0];
       tab.addEventListener('click', function () {
-        stop(); if (g[0] === 'Layers') renderLayerChips(); cfg.querySelector('b').textContent = g[0] === 'Layers' ? 'Text layers and timing' : g[0];
+        stop(); if (g[0] === 'Layers') renderLayerChips(); cfg.querySelector('b').textContent = g[0] === 'Layers' ? 'Decorate' : g[0]; panel.classList.toggle('deco-panel', g[0] === 'Layers');
         groups.forEach(function (o) { o.hidden = o !== panel; });
         cfg.classList.remove('hidden'); document.body.classList.add('cfg-open'); drawCurrentFrame();
       });
@@ -4869,7 +5012,7 @@
       });
       var main = document.createElement('button'); main.type = 'button'; main.textContent = 'Decorate';
       main.insertAdjacentHTML('afterbegin', svg('spark'));
-      main.addEventListener('click', function () { select('Decorate'); });
+      main.addEventListener('click', function () { var t = Array.prototype.filter.call(deco.children, function (b) { return b.textContent === 'Layers'; })[0]; if (t) t.click(); });
       nav.insertBefore(main, nav.children[2] || null);
     });
 
