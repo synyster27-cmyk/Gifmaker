@@ -876,13 +876,6 @@ html[data-theme="retro"] .fx-hint { background: var(--r-paper-2); color: var(--r
 }
 
 /* Animated overlay panel */
-#ovPanel { max-height: 55vh; overflow-y: auto; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: grid; gap: 8px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); background: #fff; color: #222; box-shadow: 0 -4px 16px rgba(0,0,0,.2); }
-#ovPanel.hidden { display: none; }
-#ovPanel div { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-#ovPanel button { padding: 10px; border-radius: 8px; background: #e2e2e2; font-size: 13px; }
-#ovPanel button.on { outline: 3px solid #f0518c; }
-#ovPanel label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-#ovPanel input { flex: 1; }
 
 /* shared chrome: square corners, ink outline, hard shadow */
 
@@ -919,12 +912,6 @@ html[data-theme="retro"] .fx-hint { background: var(--r-paper-2); color: var(--r
 
 
 
-/* Overlays, Motion and Captions panels: short, so the GIF stays in view */
-#ovPanel { max-height: 40vh; align-content: start; }
-#ovPanel [hidden] { display: none !important; }
-#ovPanel header { display: flex; justify-content: space-between; align-items: center; }
-body.ov-open #ed { padding-bottom: 40vh; }
-body.ov-open #ed :is(nav, .ed-ctx, .ed-play, .ed-scrub) { display: none; }
 .mg-cut { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px 0; font-size: 12px; }
 .mg-cut button { padding: 8px 10px; border-radius: 8px; background: #e2e2e2; color: #2c3150; }
 
@@ -953,6 +940,22 @@ html[data-theme="retro"] .pop button, html[data-theme="retro"] .pop input { bord
 .ed-bg label { display: flex; align-items: center; gap: 10px; padding: 4px 14px; }
 .ed-bg input { flex: 1; }
 .ed-bg.hidden { display: none; }
+/* Effects, Overlays, Motion: thumbnail strip like Background */
+.ed-pick > div { display: flex; gap: 10px; overflow-x: auto; padding: 8px 12px; }
+.ed-pick button { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 56px; font-size: 11px; }
+.ed-pick canvas { width: 52px; height: 52px; object-fit: cover; border: 2px solid var(--border); border-radius: 8px; }
+.ed-pick button.on canvas { outline: 3px solid var(--accent); outline-offset: 1px; }
+.ed-pick label { display: flex; align-items: center; gap: 10px; padding: 3px 14px; font-size: 13px; }
+.ed-pick label span { flex: 0 0 76px; }
+.ed-pick input { flex: 1; }
+.ed-pick.hidden, .ed-pick label[hidden], .ed-pick button[hidden] { display: none; }
+.ed-pick p { margin: 0; padding: 2px 14px; font-size: 12px; }
+.ed-pick > .ed-chips { gap: 6px; padding: 4px 12px 8px; }
+.ed-pick .ed-chips button { flex: 1 1 auto; flex-direction: row; justify-content: center; min-width: 0; min-height: 34px; padding: 0 6px; border: 2px solid var(--border); border-radius: 8px; font-size: 12px; white-space: nowrap; }
+.ed-pick .ed-chips button.on, .ed-pick .ed-chips .ed-apply { outline: 3px solid var(--accent); outline-offset: -1px; font-weight: 700; }
+.ed-pick canvas.ed-shape { object-fit: contain; }
+#ed.cutting .ed-stage canvas:not(.fx-view), #ed.cutting .ed-play { display: none; }
+#ed .ed-stage canvas.fx-view { touch-action: none; }
 
 /* Size tab */
 #toolResizePanel:not(.hidden) { display: block; }
@@ -1146,7 +1149,7 @@ html[data-theme="arcade"] button.on, html[data-theme="arcade"] .pop button.pop-o
 .ed-deco svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Keep the GIF visible: tall tool panels and the text sheet push the preview up instead of clipping or covering */
-#ed .ed-ctx:has(.ed-deco:not(.hidden), .ed-bg:not(.hidden), #toolResizePanel:not(.hidden)) { height: auto; flex: 0 0 auto; }
+#ed .ed-ctx:has(.ed-deco:not(.hidden), .ed-bg:not(.hidden), .ed-pick:not(.hidden), #toolResizePanel:not(.hidden)) { height: auto; flex: 0 0 auto; }
 .ed-deco { grid-template-columns: repeat(5, 1fr); max-height: 30vh; }
 body.sheet-open #ed { padding-bottom: 46vh; }
 body.sheet-open #ed :is(nav, .ed-ctx, .ed-play, .ed-scrub) { display: none; }
@@ -1340,7 +1343,7 @@ html[data-theme="arcade"] header .gear-btn { background: #ff2e97 !important; col
 html[data-theme="skate"] .sz-row button.on, html[data-theme="skate"] .pop button.pop-on { background: #c6ff00 !important; color: #141414 !important; box-shadow: 0 3px 0 #141414; }
 
 /* Arcade scanlines: on bars, panels and menus, never over the picture */
-html[data-theme="arcade"] :is(header, nav, .ed-ctx, .ed-scrub, .ed-play, #cfgSheet, #ovPanel, #fxSheet > :not(.fx-stage), #memeSheet > :not(.mm-stage), .tsheet, .modal > div, .st-card, dialog.pop, .ex-body > :not(canvas), .hm-cards, .hm-rounds) { background-image: repeating-linear-gradient(transparent 0 3px, rgba(0, 0, 0, .22) 3px 4px) !important; }
+html[data-theme="arcade"] :is(header, nav, .ed-ctx, .ed-scrub, .ed-play, #cfgSheet, #fxSheet > :not(.fx-stage), #memeSheet > :not(.mm-stage), .tsheet, .modal > div, .st-card, dialog.pop, .ex-body > :not(canvas), .hm-cards, .hm-rounds) { background-image: repeating-linear-gradient(transparent 0 3px, rgba(0, 0, 0, .22) 3px 4px) !important; }
 html[data-theme="arcade"] #home { background-image: repeating-linear-gradient(transparent 0 3px, rgba(0, 0, 0, .22) 3px 4px), linear-gradient(rgba(255,46,151,.22) 2px, transparent 2px), linear-gradient(90deg, rgba(0,194,255,.18) 2px, transparent 2px) !important; background-size: auto, 32px 32px, 32px 32px !important; }
 
 html[data-theme="comic"] {
@@ -1593,3 +1596,80 @@ html[data-theme]:not([data-theme=""]) #textLayers .ltop{background:var(--r-paper
 .tsheet .ts-check input:checked+span{background:var(--ts-accent);color:#fff}
 body.sheet-open #cfgSheet{display:none!important}
 body.cfg-open.sheet-open #ed{padding-bottom:0}
+
+/* Decorate and the text editor live in the tool area: the GIF keeps its own space, the main bar stays. */
+/* Only as tall as the controls need (capped), so the GIF gets all the remaining space. */
+#ed.decor .ed-ctx, #ed.texting .ed-ctx { height: auto !important; max-height: 40vh; flex: 0 0 auto; justify-content: flex-start; }
+#ed.texting nav { display: none; }
+#ed.decor :is(.ed-play, .ed-scrub), #ed.texting :is(.ed-play, .ed-scrub) { display: none; }
+#ed.texting .ed-ctx > :not(.tsheet) { display: none !important; }
+.ed-decor { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.ed-decor.hidden { display: none; }
+.ed-decor .deco-panel { margin: 0; padding: 0 10px 10px; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+#ed .ed-decor .deco-panel * { color: #141414; }
+#ed .tsheet.docked { position: relative; z-index: auto; width: 100%; height: auto; flex: 0 1 auto; max-height: none; min-height: 0; border: 0; border-radius: 0; box-shadow: none; padding-bottom: 0; }
+#ed .tsheet.docked .ts-head { padding-top: 6px; border-radius: 0; }
+#ed .tsheet.docked #colorPop { position: absolute; inset: 0; }
+#ed .tsheet.docked #colorPop { align-items: stretch; }
+#ed .tsheet.docked #colorPop > div { width: 100%; height: 100%; max-height: 100%; box-sizing: border-box; padding: 10px 14px; gap: 10px; border: 0; border-radius: 0; box-shadow: none; }
+#ed .tsheet.docked #colorPop h3 { margin: 0; font-size: 14px; }
+#ed .tsheet.docked #colorPop .ts-swatches { display: flex; flex: 0 0 auto; overflow-x: auto; gap: 10px; padding: 3px; }
+#ed .tsheet.docked #colorPop .ts-sw { flex: 0 0 36px; }
+#ed .tsheet.docked #colorPop input { flex: 0 0 auto; margin: 0; }
+#ed .tsheet.docked #colorPop .ts-opacity { flex: 0 0 34px; height: 34px; margin: 0; }
+#ed .tsheet.docked #colorPop .ts-opacity input { position: absolute; }
+#ed .tsheet.docked #colorDone { flex: 0 0 auto; min-height: 40px; margin-top: auto; }
+
+/* Compact controls, about the size of the Manage icons */
+#ed .ed-decor #textLayers { gap: 6px; margin: 0; }
+#ed .ed-decor #textLayers .ltop { gap: 4px; padding: 4px 0; }
+#ed .ed-decor #textLayers .lplay button { width: 30px; height: 30px; min-height: 0; padding: 0; }
+#ed .ed-decor #textLayers .ladd button { min-height: 34px; height: 34px; padding: 0; }
+#ed .ed-decor #textLayers .ladd svg { width: 20px; height: 20px; }
+#ed .ed-decor #textLayers .lpicks button { width: 34px; height: 34px; font-size: 20px; }
+#ed .ed-decor #textLayers .tcard { padding: 4px 6px; }
+#ed .ed-decor #textLayers .lrow button { height: 30px; min-width: 28px; }
+#ed .ed-decor #textLayers .lrow [data-gear] { width: 34px; font-size: 11px; }
+#ed .ed-decor #textLayers .trange div, #ed .ed-decor #textLayers .trange input[type="range"] { height: 28px; }
+#ed .ed-decor #textLayers .trange div::before { top: 10px; height: 8px; }
+#ed .ed-decor #textLayers .trange input[type="range"]::-webkit-slider-runnable-track { height: 28px; }
+#ed .ed-decor #textLayers .trange input[type="range"]::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: 3px; }
+
+#ed .tsheet.docked .ts-head { padding: 4px 8px 2px; gap: 6px; }
+#ed .tsheet.docked .ts-icon { width: 32px; height: 32px; }
+#ed .tsheet.docked .ts-icon svg { width: 20px; height: 20px; }
+#ed .tsheet.docked .ts-input { height: 32px; font-size: 14px; }
+#ed .tsheet.docked .ts-tabs { padding: 2px 8px 4px; }
+#ed .tsheet.docked .ts-tabs button { height: 30px; min-height: 0; }
+#ed .tsheet.docked .ts-tabs svg { width: 20px; height: 20px; }
+#ed .tsheet.docked .ts-body { padding: 4px 14px 8px; }
+#ed .tsheet.docked .ts-row { min-height: 34px; }
+#ed .tsheet.docked .ts-ico svg { width: 20px; height: 20px; }
+#ed .tsheet.docked .ts-slider { height: 28px; }
+#ed .tsheet.docked .ts-slider input[type="range"]::-webkit-slider-thumb { height: 20px; margin-top: 4px; }
+#ed .tsheet.docked .ts-row .cp-row, #ed .tsheet.docked .ts-row .cp-row i { width: 28px; height: 28px; }
+#ed .tsheet.docked .ts-fonts button { height: 34px; font-size: 14px; }
+#ed .tsheet.docked .ts-check span { width: 34px; height: 34px; font-size: 16px; }
+#ed .tsheet.docked .ts-chip { margin: 2px 0; padding: 5px 12px; }
+#ed .tsheet.docked .ts-recent button { height: 44px; font-size: 18px; }
+/* Stickers and photos only have Motion: no need for a tab row */
+#ed .tsheet.docked.ts-media .ts-tabs { display: none; }
+#ed .tsheet.docked.ts-media .ts-head { justify-content: space-between; }
+#ed .tsheet.docked .tmotion label { display: grid; grid-template-columns: 104px 1fr; align-items: center; gap: 8px; min-height: 32px; margin: 0; font-size: 13px; }
+#ed .tsheet.docked .tmotion select { height: 30px; min-height: 0; padding: 0 8px; }
+#ed .tsheet.docked .tmotion input[type="range"] { min-width: 0; }
+#ed .tsheet.docked .tmotion [data-still] { min-height: 30px; height: 30px; margin-top: 4px; padding: 0; font-size: 13px; }
+/* Colour picker: compact, and give the panel enough height while it is open */
+#ed .tsheet.docked:has(#colorPop:not(.hidden)) { min-height: 232px; }
+#ed .tsheet.docked #colorPop > div { padding: 8px 12px; gap: 7px; }
+#ed .tsheet.docked #colorPop .ts-sw { flex-basis: 28px; width: 28px; height: 28px; }
+#ed .tsheet.docked #colorPop input[type="range"]:not(#tsOpacity) { height: 22px; }
+#ed .tsheet.docked #colorPop .ts-opacity { flex-basis: 24px; height: 24px; }
+#ed .tsheet.docked #colorPop .ts-opacity input::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: 1px; }
+#ed .tsheet.docked #colorDone { min-height: 32px; height: 32px; padding: 0; }
+
+/* Wide, square or small GIF: tools start around the middle. Tall GIF: tools shrink to their controls and the GIF gets the rest. */
+#ed:is(.decor, .texting) .ed-stage { flex: 0 1 var(--stage, 50%); }
+#ed.decor .ed-ctx, #ed.texting .ed-ctx { flex: 1 0 auto; max-height: none; }
+#ed.decor .ed-decor { flex: 1 0 auto; max-height: 40vh; }
+#ed .tsheet.docked { flex: 1 0 auto; max-height: 50vh; }

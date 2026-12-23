@@ -179,6 +179,7 @@
       colorLevels: qualityToColorLevels(state.compressQ),
       textAnim: state.textAnim || 'none',
       motion: state.motion || 'none',
+      look: Object.assign({ css: 'none', con: 100, sat: 100 }, state.look),
       overlay: Object.assign({ type: 'none', size: 100, x: 50, y: 50 }, state.overlay),
       texts: state.texts.map(function (L) { return Object.assign({}, L); })
     };
@@ -620,6 +621,13 @@
     ctx.restore();
   }
 
+  /** CSS filter string for the Effects tab, or '' when nothing is chosen. */
+  function lookFilter(l) {
+    if (!l) return '';
+    return ((l.css && l.css !== 'none' ? l.css + ' ' : '') + (l.con !== 100 ? 'contrast(' + l.con / 100 + ') ' : '') +
+      (l.sat !== 100 ? 'saturate(' + l.sat / 100 + ')' : '')).trim();
+  }
+
   /** Paint one finished output frame (background + image + filter + text). */
   function drawComposite(ctx, frame, w, h, s, timeMs) {
     var src = frame.source;
@@ -666,7 +674,8 @@
     ctx.imageSmoothingQuality = 'high';
 
     var useCssFilter = SUPPORTS_CTX_FILTER && s.filter !== 'none';
-    if (useCssFilter) ctx.filter = CSS_FILTERS[s.filter](s);
+    var lf = lookFilter(s.look);
+    if (useCssFilter || lf) ctx.filter = ((lf || '') + ' ' + (useCssFilter ? CSS_FILTERS[s.filter](s) : '')).trim();
     var put = function (k, ox, oy) {      // k scales about the canvas centre
       ctx.drawImage(src, sx, sy, srcW, srcH, logicalW / 2 + (dx - logicalW / 2) * k + ox, logicalH / 2 + (dy - logicalH / 2) * k + oy, dw * k, dh * k);
     };
@@ -679,7 +688,7 @@
         put(1.08, Math.sin(ph * Math.PI * 16) * logicalW * 0.025, Math.cos(ph * Math.PI * 12) * logicalH * 0.025);
       }
     } else put(1, 0, 0);
-    if (useCssFilter) ctx.filter = 'none';
+    ctx.filter = 'none';
 
     if (!SUPPORTS_CTX_FILTER && s.filter !== 'none') {
       applyPixelFilter(ctx, { x: dx, y: dy, w: dw, h: dh }, s);
@@ -1024,7 +1033,7 @@
     }
     btn.addEventListener('click', function () { if (state.playing) stop(); else if (state.frames.length) play(); sync(); });
     bar.addEventListener('input', function () { stop(); state.currentIdx = +bar.value; drawCurrentFrame(); showTextBox(true); sync(); });
-    row.lastChild.addEventListener('click', function () { stop(); var c = document.getElementById('cfgClose'); if (c) c.click(); });
+    row.lastChild.addEventListener('click', function () { stop(); if (closeDecor) closeDecor(); });
     clearInterval(playTimer); playTimer = setInterval(sync, 100); sync();
     return row;
   }
@@ -2734,6 +2743,8 @@
   var STYLE_KEYS = ['color', 'colorA', 'stroke', 'strokeA', 'strokeW', 'bg', 'bgA', 'bgPad', 'letterSpacing', 'lineSpacing', 'font', 'bold', 'size', 'boxW', 'scaleY'];
   var RECENT_KEY = 'gifstudio.recentTextStyles';
   var ts = null;                     // { idx, snap, tab, isNew } while the sheet is open
+  var dockText = function () { return false; };   // the editor puts the sheet in its tool area
+  var closeDecor = null;
 
   function tsLayer() { return state.texts[ts.idx]; }
 
@@ -2808,14 +2819,11 @@
   function tsRenderMotion() {
     var L = tsLayer(), pane = el.textSheet.querySelector('[data-pane="motion"]');
     // The slider is the distance travelled from where the text sits: 0 (middle) = stays still.
-    function slide(k, label, v) { return '<label>' + label + ': <span data-mv="' + k + '">' + v + '</span><input type="range" data-m="' + k + '" min="-100" max="100" value="' + v + '">' +
-      '<span style="display:block;position:relative;height:1.4em;margin:0 14px;font-size:12px">' + [-100, -30, 0, 30, 100].map(function (n) {
-        return '<span style="position:absolute;transform:translateX(-50%);left:' + (n + 100) / 2 + '%">' + (n > 0 ? '+' : '') + n + '</span>';
-      }).join('') + '</span></label>'; }
-    pane.innerHTML = '<label>Effect<select data-m="anim">' + ['none', 'fade', 'bounce', 'pulse', 'slide'].map(function (v) {
+    function slide(k, label, v) { return '<label><span>' + label + ' <span data-mv="' + k + '">' + v + '</span></span><input type="range" data-m="' + k + '" min="-100" max="100" value="' + v + '"></label>'; }
+    pane.innerHTML = '<label><span>Effect</span><select data-m="anim">' + ['none', 'fade', 'bounce', 'pulse', 'slide'].map(function (v) {
       return '<option value="' + v + '"' + (L.anim === v ? ' selected' : '') + '>' + v.charAt(0).toUpperCase() + v.slice(1) + '</option>';
     }).join('') + '</select></label>' +
-      slide('x2', 'Move left / right (0 = still)', L.x2 == null ? 0 : L.x2 - L.x) + slide('y2', 'Move up / down (0 = still)', L.y2 == null ? 0 : L.y2 - L.y) +
+      slide('x2', 'Left / right', L.x2 == null ? 0 : L.x2 - L.x) + slide('y2', 'Up / down', L.y2 == null ? 0 : L.y2 - L.y) +
       '<button type="button" class="btn btn-ghost w-full mt-2" data-still>Stop all movement</button>';
   }
 
@@ -2890,14 +2898,14 @@
     if (ts) return;
     ts = { idx: state.selText, snap: Object.assign({}, selLayer()), tab: tab || 'color', isNew: !!opts.isNew };
     stop();
-    document.body.classList.add('sheet-open');
+    var docked = dockText(true);
+    if (!docked) document.body.classList.add('sheet-open');
     el.textSheet.classList.toggle('ts-media', selLayer().kind !== 'text');
     showModal(el.textSheet);
     var panel = el.previewCanvas.closest('.panel');
     if (panel) panel.classList.add('sheet-target');
-    document.body.style.paddingBottom = 'calc(' + el.textSheet.offsetHeight + 'px + env(safe-area-inset-bottom))';
     tsShowTab(ts.tab);
-    document.body.style.paddingBottom = 'calc(' + el.textSheet.offsetHeight + 'px + env(safe-area-inset-bottom))';
+    if (!docked) document.body.style.paddingBottom = 'calc(' + el.textSheet.offsetHeight + 'px + env(safe-area-inset-bottom))';
     if (panel) panel.scrollIntoView({ block: 'start' });
     showTextBox(true);
     if (opts.focusText) setTimeout(function () { el.tsText.focus(); }, 80);
@@ -2917,6 +2925,7 @@
     showTextBox(false);
     document.activeElement && document.activeElement.blur && document.activeElement.blur();
     hideModal(el.textSheet);
+    dockText(false);
     document.body.classList.remove('sheet-open');
     document.body.style.paddingBottom = '';
     loadLayerIntoInputs();
@@ -3226,6 +3235,7 @@
     state.overlay = Object.assign({ type: 'none', size: 100, x: 50, y: 50 }, m.overlay);
 
     state.motion = m.motion || 'none';
+    state.look = Object.assign({ css: 'none', con: 100, sat: 100 }, m.look);
 
     var src = settings || {};
     var arr = Array.isArray(src.texts) ? src.texts : (src.text ? [src.text] : d.settings.texts);   // src.text = projects saved before text layers
@@ -4109,6 +4119,83 @@
     var DECO = ['Text', 'Layers', 'Stickers'];   // replaced by the add buttons; the rest stay on the main bar
     var deco = document.createElement('div'); deco.className = 'ed-deco hidden'; ctx.appendChild(deco);
 
+    // Effects, Overlays and Motion: same flow as Background. Thumbnails above the main bar, sliders under them.
+    var picks = {};
+    function stretch() {           // a still picture needs frames to move
+      if (state.frames.length !== 1) return;
+      var f = state.frames[0];
+      for (var i = 1; i < 20; i++) state.frames.push(Object.assign({}, f, { id: state.nextId++ }));
+      afterFramesChanged();
+    }
+    function changed(moving) {
+      pickSync(); refreshPreview(); markChanged();
+      if (moving && !state.playing) play();
+    }
+    function pickPanel(name, choices, sliders, isOn, apply, onSlide, value) {
+      var box = document.createElement('div'); box.className = 'ed-pick hidden'; ctx.appendChild(box);
+      var row = document.createElement('div'); box.appendChild(row);
+      choices.forEach(function (c) {
+        var b = document.createElement('button'); b.type = 'button';
+        b.innerHTML = '<canvas></canvas><span>' + c[0] + '</span>';
+        b.addEventListener('click', function () {
+          if (!state.frames.length) return toast('Add some frames first.', 'warn');
+          apply(c[1]);
+        });
+        row.appendChild(b);
+      });
+      sliders.forEach(function (v) {
+        var l = document.createElement('label'); l.innerHTML = '<span>' + v[1] + '</span><input type="range" data-k="' + v[0] + '" min="' + v[2] + '" max="' + v[3] + '">';
+        l.firstChild.nextSibling.addEventListener('input', function () { onSlide(v[0], +this.value); refreshPreview(); markChanged(); });
+        box.appendChild(l);
+      });
+      picks[name] = { box: box, choices: choices, isOn: isOn, value: value };
+    }
+    function pickSync() {
+      var p = picks[tab]; if (!p) return;
+      var s = getSettings();
+      Array.prototype.forEach.call(p.box.firstChild.children, function (b, i) { b.classList.toggle('on', p.isOn(s, p.choices[i][1])); });
+      Array.prototype.forEach.call(p.box.querySelectorAll('input'), function (i) {
+        i.value = p.value(s, i.getAttribute('data-k'));
+        i.parentNode.hidden = tab === 'Overlays' && s.overlay.type === 'none';
+      });
+    }
+    function pickThumbs(name) {      // every thumbnail is the current frame with that choice applied
+      var p = picks[name], frame = state.frames[state.currentIdx]; if (!frame) return;
+      var base = getSettings(), k = 128 / Math.min(base.w, base.h), w = Math.round(base.w * k), h = Math.round(base.h * k);
+      var st = frameStarts(base), r = trimRange(), time = st[r.s] + (st[r.e + 1] - st[r.s]) * 0.37;
+      Array.prototype.forEach.call(p.box.firstChild.children, function (b, i) {
+        var s = Object.assign({}, base, { texts: [] }), id = p.choices[i][1], c = b.firstChild;
+        if (name === 'Effects') s.look = { css: id, con: 100, sat: 100 };
+        if (name === 'Overlays') s.overlay = { type: id, size: 100, x: 50, y: 50 };
+        if (name === 'Motion') s.motion = id;
+        c.width = w; c.height = h;
+        drawComposite(c.getContext('2d'), frame, w, h, s, time);
+      });
+    }
+    function pickShow(name) {
+      Object.keys(picks).forEach(function (k) { picks[k].box.classList.toggle('hidden', k !== name); });
+      if (picks[name]) { pickThumbs(name); pickSync(); }
+    }
+    pickPanel('Effects',
+      [['None', 'none'], ['Gray', 'grayscale(1)'], ['Sepia', 'sepia(1)'], ['Invert', 'invert(1)'], ['Vivid', 'saturate(2)'], ['Bright', 'brightness(1.3)'], ['Contrast', 'contrast(1.6)'], ['Blur', 'blur(3px)']],
+      [['con', 'Contrast', 50, 200], ['sat', 'Saturation', 0, 250]],
+      function (s, id) { return s.look.css === id; },
+      function (id) { state.look = id === 'none' ? { css: 'none', con: 100, sat: 100 } : Object.assign(getSettings().look, { css: id }); changed(); },
+      function (k, v) { var l = getSettings().look; l[k] = v; state.look = l; },
+      function (s, k) { return s.look[k]; });
+    pickPanel('Overlays',
+      ['None', 'Confetti', 'Snow', 'Fireworks', 'Spiral', 'Math', 'Bitcoin', 'Glitch', 'Matrix'].map(function (n) { return [n, n.toLowerCase()]; }),
+      [['size', 'Size', 20, 150], ['x', 'Left / right', 0, 100], ['y', 'Up / down', 0, 100]],
+      function (s, id) { return s.overlay.type === id; },
+      function (id) { stretch(); var o = getSettings().overlay; o.type = id; state.overlay = o; changed(id !== 'none'); },
+      function (k, v) { var o = getSettings().overlay; o[k] = v; state.overlay = o; },
+      function (s, k) { return s.overlay[k]; });
+    pickPanel('Motion', [['Off', 'none'], ['Infinite zoom', 'zoom'], ['Shake', 'shake']], [],
+      function (s, id) { return s.motion === id; },
+      function (id) { stretch(); state.motion = id; changed(id !== 'none'); });
+
+    var decorShow = function () {};
+    var inline = null, pbShow = function () {};   // Crop / Cover panel and Playback panel, built below
     var videoMark = null;
     function show(on) {
       videoMark = on ? null : state.nextId;
@@ -4122,6 +4209,10 @@
       size.classList.toggle('hidden', name !== 'Resize'); dirPanel.classList.toggle('hidden', name !== 'Direction'); ctx.querySelector('.ed-anim').classList.toggle('hidden', name !== 'Animate'); trim.classList.toggle('hidden', name !== 'Trim');
       bgPanel.classList.toggle('hidden', name !== 'Background'); if (name === 'Background') bgSync();
       if (name === 'Resize') { custom = false; szSync(); }
+      pickShow(name);
+      if (inline) inline.show(name);
+      pbShow(name);
+      decorShow(name);
       Array.prototype.forEach.call(nav.children, function (b) { b.classList.toggle('on', b.textContent === name || (b.textContent === 'Decorate' && DECO.indexOf(name) > -1)); });
       deco.classList.toggle('hidden', name !== 'Decorate');
       if (name === 'Direction') { dirSync(); if (state.frames.length && !state.playing) play(); }
@@ -4147,6 +4238,8 @@
       var panel = g[1].closest('.panel'); cfg.lastChild.appendChild(panel);
       var tab = document.createElement('button'); tab.textContent = g[0];
       tab.addEventListener('click', function () {
+        if (g[0] === 'Playback') return select('Playback');
+        if (g[0] === 'Layers') return select('Layers');
         stop(); if (g[0] === 'Layers') renderLayerChips(); cfg.querySelector('b').textContent = g[0] === 'Layers' ? 'Decorate' : g[0]; panel.classList.toggle('deco-panel', g[0] === 'Layers');
         groups.forEach(function (o) { o.hidden = o !== panel; });
         cfg.classList.remove('hidden'); document.body.classList.add('cfg-open'); drawCurrentFrame();
@@ -4154,53 +4247,105 @@
       if (g[0] !== 'Filters') nav.insertBefore(tab, nav.lastChild);   // Effects covers filters
       return panel;
     });
-    // Playback: try-it chips on top, the detailed controls tucked into Advanced.
+    var decor = document.createElement('div'); decor.className = 'ed-decor hidden'; ctx.appendChild(decor);
+    decor.appendChild(groups[2]); groups[2].classList.add('deco-panel');
+    decorShow = function (name) {
+      var on = name === 'Layers', was = !decor.classList.contains('hidden');
+      decor.classList.toggle('hidden', !on); root.classList.toggle('decor', on);
+      if (on) stageHeight();
+      if (on) { stop(); groups[2].hidden = false; renderLayerChips(); showTextBox(true); drawCurrentFrame(); }
+      else if (was) { stop(); showTextBox(false); }
+    };
+    closeDecor = function () { select('Manage'); };
+    dockText = function (on) {
+      var pop = el.colorPop;
+      if (on && !document.body.classList.contains('ed-on')) return false;
+      (on ? ctx : document.body).appendChild(el.textSheet);
+      if (pop) (on ? el.textSheet : document.body).appendChild(pop);
+      el.textSheet.classList.toggle('docked', on); root.classList.toggle('texting', on);
+      if (on) stageHeight();
+      return on;
+    };
+    if (window.ResizeObserver) new ResizeObserver(function () { showTextBox(textBoxOn); }).observe(stage);
+    // Decorate and layer settings: the GIF's area ends at the middle of the screen, or lower if the GIF needs it.
+    function stageHeight() {
+      var c = el.previewCanvas, w = stage.clientWidth;
+      if (!w || !c.width) return;
+      var gif = Math.min(c.height, c.height * w / c.width);
+      var top = stage.getBoundingClientRect().top;
+      stage.style.setProperty('--stage', Math.round(Math.max(window.innerHeight / 2 - top, gif + 16)) + 'px');
+    }
+    new MutationObserver(stageHeight).observe(el.previewCanvas, { attributes: true, attributeFilter: ['width', 'height'] });
+    window.addEventListener('resize', stageHeight);
+    nav.addEventListener('click', function () { requestAnimationFrame(stageHeight); });
+    // Tapping any main tool keeps the text being edited, then switches.
+    nav.addEventListener('click', function () { if (ts) closeTextSheet(true); }, true);
+    // Playback: same flow as Background. Moving thumbnails show each speed; the exact controls stay under "Advanced".
     (function () {
-      var pb = groups[0], title = pb.querySelector('.panel-title');
-      title.textContent = 'Try a speed';
-      function row(label, items) {
-        var h = document.createElement('div'); h.className = 'pb-h'; h.textContent = label;
-        var r = document.createElement('div'); r.className = 'sz-row';
-        items.forEach(function (it) {
-          var b = document.createElement('button'); b.type = 'button'; b.textContent = it[0]; b.setAttribute('data-k', it[1]);
-          b.addEventListener('click', function () { it[2](); sync(); play(); });
-          r.appendChild(b);
-        });
-        return [h, r];
-      }
+      var pb = groups[0];
+      pb.querySelector('.panel-title').textContent = 'Exact delay, size and background';
       function fire(node, type) { node.dispatchEvent(new Event(type, { bubbles: true })); }
-      function speed(ms) {
-        return function () {
-          if (el.keepTiming.checked) { el.keepTiming.checked = false; fire(el.keepTiming, 'change'); }
-          el.delay.value = ms; fire(el.delay, 'input');
-        };
-      }
-      function loops(n) {
-        return function () {
-          el.loopMode.value = n ? 'count' : 'infinite'; el.loopCount.value = n || 1;
-          el.loopCount.disabled = !n; fire(el.loopMode, 'change');
-        };
-      }
-      var sp = row('Speed', [['Slow', 'd200', speed(200)], ['Normal', 'd100', speed(100)], ['Fast', 'd50', speed(50)], ['Turbo', 'd30', speed(30)],
-        ['Original', 'orig', function () { if (!el.keepTiming.checked) { el.keepTiming.checked = true; fire(el.keepTiming, 'change'); } }]]);
-      var lp = row('Repeat', [['Forever', 'l0', loops(0)], ['Once', 'l1', loops(1)], ['3 times', 'l3', loops(3)], ['5 times', 'l5', loops(5)]]);
-      var tip = document.createElement('p'); tip.className = 'pb-tip'; tip.textContent = 'Tap a speed and the GIF above plays at it.';
-      var more = document.createElement('details'); more.className = 'pb-more';
-      more.innerHTML = '<summary>Advanced: exact delay, size and background</summary>';
-      while (title.nextSibling) more.appendChild(title.nextSibling);
-      [tip].concat(sp, lp, [more]).forEach(function (n) { pb.appendChild(n); });
+      var box = document.createElement('div'); box.className = 'ed-pick hidden'; ctx.appendChild(box);
+      var speeds = document.createElement('div'), repeats = document.createElement('div');
+      repeats.className = 'ed-chips'; box.appendChild(speeds); box.appendChild(repeats);
+      var SPEEDS = [['Slow', 200], ['Normal', 100], ['Fast', 50], ['Turbo', 30], ['Original', 0]];
+      SPEEDS.forEach(function (v) {
+        var b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<canvas width="104" height="104"></canvas><span>' + v[0] + '</span>';
+        b.addEventListener('click', function () {
+          if (el.keepTiming.checked !== !v[1]) { el.keepTiming.checked = !v[1]; fire(el.keepTiming, 'change'); }
+          if (v[1]) { el.delay.value = v[1]; fire(el.delay, 'input'); }
+          sync(); markChanged(); play();
+        });
+        speeds.appendChild(b);
+      });
+      [['Forever', 0], ['Once', 1], ['3 times', 3], ['5 times', 5]].forEach(function (v) {
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = v[0]; b.setAttribute('data-loop', v[1]);
+        b.addEventListener('click', function () {
+          el.loopMode.value = v[1] ? 'count' : 'infinite'; el.loopCount.value = v[1] || 1;
+          el.loopCount.disabled = !v[1]; fire(el.loopMode, 'change');
+          sync(); markChanged(); play();
+        });
+        repeats.appendChild(b);
+      });
+      var more = document.createElement('button'); more.type = 'button'; more.textContent = 'Advanced…';
+      more.addEventListener('click', function () {
+        stop(); cfg.querySelector('b').textContent = 'Playback';
+        groups.forEach(function (o) { o.hidden = o !== pb; });
+        cfg.classList.remove('hidden'); document.body.classList.add('cfg-open'); drawCurrentFrame();
+      });
+      repeats.appendChild(more);
       function sync() {
-        var d = +el.delay.value, loopKey = el.loopMode.value === 'infinite' ? 'l0' : 'l' + el.loopCount.value;
+        var d = +el.delay.value, loop = el.loopMode.value === 'infinite' ? 0 : +el.loopCount.value;
         var orig = !el.keepTimingWrap.classList.contains('hidden');
-        Array.prototype.forEach.call(pb.querySelectorAll('.sz-row button'), function (b) {
-          var k = b.getAttribute('data-k');
-          b.classList.toggle('on', k === loopKey || (k === 'orig' ? el.keepTiming.checked : (!el.keepTiming.checked && k === 'd' + d)));
-          if (k === 'orig') b.hidden = !orig;
+        Array.prototype.forEach.call(speeds.children, function (b, i) {
+          var ms = SPEEDS[i][1];
+          b.classList.toggle('on', ms ? !(orig && el.keepTiming.checked) && d === ms : orig && el.keepTiming.checked);
+          if (!ms) b.hidden = !orig;
+        });
+        Array.prototype.forEach.call(repeats.querySelectorAll('[data-loop]'), function (b) { b.classList.toggle('on', +b.getAttribute('data-loop') === loop); });
+      }
+      function animate() {        // each thumbnail loops the trimmed frames at its own speed
+        var n = state.frames.length; if (!n) return;
+        var r = trimRange(), list = state.frames.slice(r.s, r.e + 1), now = Date.now();
+        Array.prototype.forEach.call(speeds.children, function (b, i) {
+          var ms = SPEEDS[i][1], f = list[ms ? Math.floor(now / ms) % list.length : 0];
+          if (!ms) {
+            var total = list.reduce(function (t, x) { return t + (x.delay || 100); }, 0), t = now % total;
+            f = list.find(function (x) { t -= x.delay || 100; return t < 0; }) || f;
+          }
+          var src = f.source, side = Math.min(src.width, src.height), c = b.firstChild.getContext('2d');
+          c.clearRect(0, 0, 104, 104);
+          c.drawImage(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 0, 0, 104, 104);
         });
       }
-      new MutationObserver(sync).observe(cfg, { attributes: true, attributeFilter: ['class'] });
+      var ticking = 0;
+      pbShow = function (name) {
+        box.classList.toggle('hidden', name !== 'Playback');
+        clearInterval(ticking);
+        if (name === 'Playback') { sync(); animate(); ticking = setInterval(animate, 30); }
+      };
       el.delay.addEventListener('input', sync);
-      sync();
+      new MutationObserver(sync).observe(cfg, { attributes: true, attributeFilter: ['class'] });
     })();
     $('cfgClose').addEventListener('click', function () { cfg.classList.add('hidden'); document.body.classList.remove('cfg-open'); showTextBox(false); });
     var mm = document.createElement('div'); mm.id = 'memeSheet'; mm.className = 'hidden';
@@ -4421,102 +4566,26 @@
       });
       anim.appendChild(b);
     });
-    var ov = document.createElement('div'); ov.id = 'ovPanel'; ov.className = 'hidden';
-    ov.innerHTML = '<div>' + ['None', 'Confetti', 'Snow', 'Fireworks', 'Spiral', 'Math', 'Bitcoin', 'Glitch', 'Matrix'].map(function (n) { return '<button data-ov="' + n.toLowerCase() + '">' + n + '</button>'; }).join('') + '</div>' +
-      [['size', 'Size', 20, 150], ['x', 'Left / right', 0, 100], ['y', 'Up / down', 0, 100]].map(function (v) { return '<label>' + v[1] + '<input type="range" data-k="' + v[0] + '" min="' + v[2] + '" max="' + v[3] + '"></label>'; }).join('') +
-      '<div>Motion: ' + [['none', 'Off'], ['zoom', 'Infinite zoom'], ['shake', 'Shake']].map(function (v) { return '<button data-mo="' + v[0] + '">' + v[1] + '</button>'; }).join('') + '</div>' +
-      '<div>Captions: <button data-cap="Wait for it…|BOOM! 💥">Wait for it</button><button data-cap="3|2|1|GO! 🎉">Countdown</button><button data-cap="Me:|Also me:">Me / Also me</button></div>' +
-      '<div>Delete frames: <button data-fr="half">Every 2nd</button><button data-fr="before">Before selected</button><button data-fr="after">After selected</button></div>' +
-      [['x2', 'Move caption to: left / right'], ['y2', 'Move caption to: up / down']].map(function (v) { return '<label>' + v[1] + '<input type="range" data-end="' + v[0] + '" min="0" max="100"></label>'; }).join('') +
-      '<div><button data-still>Stop caption moving</button></div>' +
-      '<button data-done>Done</button>';
-    document.body.appendChild(ov);
-    function ovSync() {
-      var o = getSettings().overlay;
-      Array.prototype.forEach.call(ov.querySelectorAll('[data-ov]'), function (b) { b.classList.toggle('on', b.getAttribute('data-ov') === o.type); });
-      Array.prototype.forEach.call(ov.querySelectorAll('[data-mo]'), function (b) { b.classList.toggle('on', b.getAttribute('data-mo') === getSettings().motion); });
-      Array.prototype.forEach.call(ov.querySelectorAll('[data-end]'), function (i) { var L = state.texts[state.selText], k = i.getAttribute('data-end'); i.value = L[k] == null ? L[k[0]] : L[k]; });
-      Array.prototype.forEach.call(ov.querySelectorAll('input[data-k]'), function (i) { i.value = o[i.getAttribute('data-k')]; });
+    var dels = [['half', 'Every 2nd'], ['before', 'Before selected'], ['after', 'After selected']];
+    async function deleteFrames(how) {
+      var at = state.currentIdx, n = state.frames.length;
+      var left = state.frames.filter(function (f, i) { return how === 'half' ? i % 2 === 0 : how === 'before' ? i >= at : i <= at; });
+      if (left.length === n || !await ask('Delete ' + (n - left.length) + ' of ' + n + ' frames?')) return false;
+      stop();
+      if (how === 'half') {             // kept frames take over the lost time, so speed stays the same
+        left = left.map(function (f, i) { var gone = state.frames[i * 2 + 1]; return f.delay == null || !gone ? f : Object.assign({}, f, { delay: f.delay + (gone.delay || 0) }); });
+        if (!state.usePerFrame) { el.delay.value = Math.min(1000, el.delay.value * 2); el.toolSpeed.value = el.delay.value; }
+      }
+      state.frames = left; state.trim = null; state.currentIdx = how === 'after' ? left.length - 1 : 0; state.seqPos = 0;
+      afterFramesChanged();
+      return true;
     }
-    ov.addEventListener('input', function (e) {
-      var end = e.target.getAttribute('data-end');
-      if (end) {
-        if (!state.texts[state.selText].content.trim()) return toast('Add or select a caption first.', 'warn');
-        state.texts[state.selText][end] = +e.target.value; refreshPreview(); return markChanged();
-      }
-      var o = getSettings().overlay; o[e.target.getAttribute('data-k')] = +e.target.value;
-      state.overlay = o; refreshPreview(); markChanged();
-    });
-    ov.addEventListener('click', async function (e) {
-      var b = e.target.closest('button'); if (!b) return;
-      if (b.hasAttribute('data-done')) return ov.classList.add('hidden');
-      if (b.hasAttribute('data-still')) {
-        state.texts[state.selText].x2 = state.texts[state.selText].y2 = null;
-        ovSync(); refreshPreview(); return markChanged();
-      }
-      if (b.hasAttribute('data-fr')) {
-        var how = b.getAttribute('data-fr'), at = state.currentIdx, n = state.frames.length;
-        var left = state.frames.filter(function (f, i) { return how === 'half' ? i % 2 === 0 : how === 'before' ? i >= at : i <= at; });
-        if (left.length === n || !await ask('Delete ' + (n - left.length) + ' of ' + n + ' frames?')) return;
-        stop();
-        if (how === 'half') {             // kept frames take over the lost time, so speed stays the same
-          left = left.map(function (f, i) { var gone = state.frames[i * 2 + 1]; return f.delay == null || !gone ? f : Object.assign({}, f, { delay: f.delay + (gone.delay || 0) }); });
-          if (!state.usePerFrame) { el.delay.value = Math.min(1000, el.delay.value * 2); el.toolSpeed.value = el.delay.value; }
-        }
-        state.frames = left; state.trim = null; state.currentIdx = how === 'after' ? left.length - 1 : 0; state.seqPos = 0;
-        return afterFramesChanged();
-      }
-      if (state.frames.length === 1) {   // a still picture needs frames to move
-        var f = state.frames[0];
-        for (var i = 1; i < 20; i++) state.frames.push(Object.assign({}, f, { id: state.nextId++ }));
-        afterFramesChanged();
-      }
-      if (b.hasAttribute('data-ov')) {
-        var o = getSettings().overlay; o.type = b.getAttribute('data-ov'); state.overlay = o;
-      } else if (b.hasAttribute('data-mo')) {
-        state.motion = b.getAttribute('data-mo');
-      } else {
-        var parts = b.getAttribute('data-cap').split('|'), set = getSettings(), st = frameStarts(set), r = trimRange();
-        var from = st[r.s], step = (st[r.e + 1] - from) / parts.length;
-        var keep = state.texts.filter(function (L) { return L.content.trim(); });
-        if (keep.length + parts.length > MAX_TEXTS) return toast('Too many text layers. Delete some first.', 'warn');
-        state.texts = keep.concat(parts.map(function (text, i) {
-          return newLayer({ content: text, size: Math.round(set.h / 9), y: 85, start: from + i * step, end: from + (i + 1) * step });
-        }));
-        state.selText = keep.length; loadLayerIntoInputs(); renderLayerChips();
-      }
-      ovSync(); refreshPreview(); markChanged(); play();
-    });
-    // One button per tool, each with its own short panel; the preview shrinks so it stays visible.
-    var kids = Array.prototype.slice.call(ov.children);   // overlays+3 sliders, motion, captions, frames, 2 sliders, still, done
-    var group = ['fx', 'fx', 'fx', 'fx', 'motion', 'cap', 'frames', 'cap', 'cap', 'cap', 'done'];
-    kids.forEach(function (n, k) { n.setAttribute('data-g', group[k]); });
-    var done = kids[10], head = document.createElement('header');
-    done.id = 'ovDone'; head.innerHTML = '<b></b>'; head.appendChild(done); ov.insertBefore(head, ov.firstChild);
-    var current = '';
-    function ovShow() {
-      var on = getSettings().overlay.type !== 'none';
-      kids.slice(0, 10).forEach(function (n) { n.hidden = n.getAttribute('data-g') !== current || (current === 'fx' && n.tagName === 'LABEL' && !on); });
-    }
-    ov.addEventListener('click', async function (e) {
-      if (e.target === done) document.body.classList.remove('ov-open'); else ovShow();
-    });
-    [['Overlays', 'fx'], ['Motion', 'motion']].forEach(function (v) {
-      var b = document.createElement('button'); b.textContent = v[0];
-      b.addEventListener('click', function () {
-        if (!state.frames.length) return toast('Add some frames first.', 'warn');
-        current = v[1]; head.firstChild.textContent = v[0]; ovSync(); ovShow();
-        ov.classList.remove('hidden'); document.body.classList.add('ov-open'); drawCurrentFrame();
-      });
-      setTimeout(function () { nav.insertBefore(b, nav.lastChild); });
-    });
     // Frame deleting lives in Edit frames, where you can see what goes.
     var cut = document.createElement('div'); cut.className = 'mg-cut'; cut.innerHTML = '<span>Delete:</span>';
-    Array.prototype.forEach.call(ov.querySelectorAll('[data-fr]'), function (real) {
-      var b = document.createElement('button'); b.type = 'button'; b.textContent = real.textContent;
-      b.addEventListener('click', function () {
-        var n = state.frames.length; real.click();
-        if (state.frames.length !== n) $('mgEdit').click();      // redraw the grid
+    dels.forEach(function (d) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = d[1];
+      b.addEventListener('click', async function () {
+        if (await deleteFrames(d[0])) $('mgEdit').click();      // redraw the grid
       });
       cut.appendChild(b);
     });
@@ -4572,17 +4641,10 @@
       var hintEl = document.createElement('p'); hintEl.className = 'fx-hint hidden'; fx.insertBefore(hintEl, bar);
       var adj = document.createElement('div'); adj.className = 'fx-adj'; fx.insertBefore(adj, bar);
       adj.innerHTML = '<label class="a-size">Size<input type="range" min="8" max="90" value="25"></label><button class="a-size">Delete</button>' +
-        '<label class="a-col">Contrast<input type="range" min="50" max="200" value="100"></label><label class="a-col">Saturation<input type="range" min="0" max="250" value="100"></label>' +
         '<label class="a-str">Strength<input type="range" min="1" max="100" value="50"></label>';
-      var inputs = adj.querySelectorAll('input'), sizeAdj = inputs[0], conAdj = inputs[1], satAdj = inputs[2], strAdj = inputs[3];
+      var inputs = adj.querySelectorAll('input'), sizeAdj = inputs[0], strAdj = inputs[1];
       strAdj.addEventListener('input', function () { paint(); });
-      var picked = null, grab = null, preset = 'none';
-      function colour() {
-        filter = ((preset === 'none' ? '' : preset + ' ') + (conAdj.value != 100 ? 'contrast(' + conAdj.value / 100 + ') ' : '') +
-          (satAdj.value != 100 ? 'saturate(' + satAdj.value / 100 + ')' : '')).trim() || 'none';
-        paint();
-      }
-      conAdj.addEventListener('input', colour); satAdj.addEventListener('input', colour);
+      var picked = null, grab = null;
       sizeAdj.addEventListener('input', function () { if (picked && ops.indexOf(picked) >= 0) { picked.size = sizeAdj.value / 100; render(); } });
       adj.querySelector('button').addEventListener('click', function () { ops = ops.filter(function (o) { return o !== picked; }); picked = null; render(); });
       var hold = null;
@@ -4678,6 +4740,7 @@
       }
       function open(name) {
         if (!state.frames.length) return toast('Add some frames first.', 'warn');
+        if (inline) inline.release();
         stop(); mode = name; box = null; filter = 'none'; color = '#ffffff'; sticker = '😂';
         base = state.frames[state.currentIdx].source;
         view.width = layer.width = base.width; view.height = layer.height = base.height;
@@ -4689,7 +4752,6 @@
         pen.classList.toggle('hidden', !drawing); bar.classList.toggle('hidden', drawing);
         $('fxUndo').classList.toggle('hidden', !(drawing || name === 'Stickers')); $('fxRedo').classList.toggle('hidden', !(drawing || name === 'Stickers'));
         if (name === 'Stickers') ['😂', '😍', '😭', '😎', '🔥', '💯', '❤️', '👍', '🚀', '💀'].forEach(function (v) { choice(v, function () { sticker = v; }); });
-        if (name === 'Effects') [['None', 'none'], ['Gray', 'grayscale(1)'], ['Sepia', 'sepia(1)'], ['Invert', 'invert(1)'], ['Vivid', 'saturate(2)'], ['Bright', 'brightness(1.3)'], ['Contrast', 'contrast(1.6)'], ['Blur', 'blur(3px)']].forEach(function (v) { choice(v[0], function () { preset = v[1]; colour(); }); });
         if (name === 'Crop') bar.textContent = 'Drag across the picture. Crop applies to every frame.';
         hintEl.classList.toggle('hidden', name !== 'Cover');
         if (name === 'Cover') {
@@ -4700,9 +4762,9 @@
           });
           box = { x: view.width * 0.25, y: view.height * 0.35, w: view.width * 0.5, h: view.height * 0.3 };
         }
-        picked = null; preset = 'none'; conAdj.value = satAdj.value = 100; sizeAdj.value = 25;
-        adj.classList.toggle('hidden', name !== 'Stickers' && name !== 'Effects' && name !== 'Cover');
-        Array.prototype.forEach.call(adj.children, function (n) { n.classList.toggle('hidden', !n.classList.contains(name === 'Stickers' ? 'a-size' : name === 'Cover' ? 'a-str' : 'a-col')); });
+        picked = null; sizeAdj.value = 25;
+        adj.classList.toggle('hidden', name !== 'Stickers' && name !== 'Cover');
+        Array.prototype.forEach.call(adj.children, function (n) { n.classList.toggle('hidden', !n.classList.contains(name === 'Stickers' ? 'a-size' : 'a-str')); });
         if (name === 'Crop') { box = { x: 0, y: 0, w: view.width, h: view.height }; bar.textContent = 'Drag the pink dots to trim the edges. Drag inside to move. Then tap ✓.'; }
         fx.classList.remove('hidden'); render();
       }
@@ -4802,9 +4864,101 @@
         if (crop) autoSizeFrom(state.frames[0].source);
         sig = ''; afterFramesChanged(); record();
       });
-      ['Crop', 'Cover', 'Draw', 'Eraser', 'Stickers', 'Effects'].forEach(function (name) {
+      // Crop and Cover in the main editor: the box is drawn on the stage, choices sit above the main bar.
+      inline = (function () {
+        var panel = document.createElement('div'); panel.className = 'ed-pick hidden'; ctx.appendChild(panel);
+        panel.innerHTML = '<div></div><label><span>Strength</span><input type="range" min="1" max="100"></label>' +
+          '<p></p><div class="ed-chips"><button type="button">Start over</button><button type="button" class="ed-apply">✓ Apply</button></div>';
+        var row = panel.firstChild, label = panel.querySelector('label'), strength = label.querySelector('input'), note = panel.querySelector('p');
+        var startOver = panel.querySelector('.ed-chips button'), apply = panel.querySelector('.ed-apply');
+        var active = '', touched = false, chosen = 0, shown = null;
+        var COVERS = [['Blur', 'blur'], ['Pixelate', 'pixel'], ['Black', 'black'], ['White', 'white']];
+        var CROPS = [['Free', 0], ['1:1', 1], ['4:5', 4 / 5], ['16:9', 16 / 9], ['9:16', 9 / 16], ['4:3', 4 / 3]];
+        function shaped(ratio, w, h) {          // biggest centred box of that shape
+          if (!ratio) return { x: 0, y: 0, w: w, h: h };
+          var bw = Math.min(w, h * ratio), bh = bw / ratio;
+          return { x: (w - bw) / 2, y: (h - bh) / 2, w: bw, h: bh };
+        }
+        function mark() { Array.prototype.forEach.call(row.children, function (b, i) { b.classList.toggle('on', i === chosen); }); }
+        function thumbs() {
+          row.innerHTML = '';
+          (active === 'Cover' ? COVERS : CROPS).forEach(function (v, i) {
+            var b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<canvas></canvas><span>' + v[0] + '</span>';
+            var t = b.firstChild, c = t.getContext('2d');
+            if (active === 'Cover') {
+              var k = 128 / Math.min(base.width, base.height);
+              t.width = Math.round(base.width * k); t.height = Math.round(base.height * k);
+              c.drawImage(base, 0, 0, t.width, t.height);
+              applyCover(c, { x: t.width * 0.25, y: t.height * 0.25, w: t.width * 0.5, h: t.height * 0.5 }, v[1], 50);
+            } else {
+              var q = shaped(v[1], base.width, base.height), z = 128 / Math.max(q.w, q.h);
+              t.width = Math.round(q.w * z); t.height = Math.round(q.h * z); t.className = 'ed-shape';
+              c.drawImage(base, q.x, q.y, q.w, q.h, 0, 0, t.width, t.height);
+            }
+            b.addEventListener('click', function () {
+              chosen = i; touched = true;
+              if (active === 'Cover') coverKind = v[1]; else box = shaped(v[1], view.width, view.height);
+              mark(); paint();
+            });
+            row.appendChild(b);
+          });
+          mark();
+        }
+        function load() {                       // fresh box on the current frame
+          base = shown = state.frames[state.currentIdx].source;
+          view.width = layer.width = base.width; view.height = layer.height = base.height;
+          ops = []; redo = []; filter = 'none'; touched = false; chosen = 0; mode = active;
+          coverKind = 'blur'; strAdj.value = strength.value = 50;
+          box = active === 'Cover' ? { x: view.width * 0.25, y: view.height * 0.35, w: view.width * 0.5, h: view.height * 0.3 }
+            : { x: 0, y: 0, w: view.width, h: view.height };
+          thumbs(); paint(); requestAnimationFrame(paint);   // again once laid out, so the dots are finger sized
+        }
+        function release() {
+          if (!active) return;
+          active = ''; root.classList.remove('cutting'); panel.classList.add('hidden');
+          view.classList.remove('fx-view'); fx.querySelector('.fx-stage').appendChild(view);
+        }
+        strength.addEventListener('input', function () { strAdj.value = strength.value; touched = true; paint(); });
+        startOver.addEventListener('click', load);
+        apply.addEventListener('click', function () {
+          if (active === 'Cover' && (box.w < 8 || box.h < 8)) return toast('Draw a box over the area to cover first.', 'warn');
+          if (active === 'Crop' && box.w >= view.width && box.h >= view.height) return toast('Pick a shape or drag the dots first.', 'warn');
+          var done = active === 'Cover' ? 'Area covered' : 'Cropped';
+          $('fxOk').click(); load(); toast(done + '. Use ↶ to undo.', 'ok', 1800);
+        });
+        view.addEventListener('pointerdown', function () {
+          if (!active) return;
+          touched = true;
+          if (active === 'Crop') { chosen = 0; mark(); }
+        });
+        return {
+          release: release,
+          pending: function () { return touched ? active : ''; },
+          show: function (name) {
+            release();
+            if (name !== 'Crop' && name !== 'Cover') return;
+            if (!state.frames.length) return toast('Add some frames first.', 'warn');
+            stop(); active = name; root.classList.add('cutting'); panel.classList.remove('hidden');
+            label.hidden = name !== 'Cover';
+            note.textContent = name === 'Cover' ? 'Draw a box over the area, then tap Apply.' : 'Drag the dots to trim, then tap Apply.';
+            view.classList.add('fx-view'); stage.appendChild(view); load();
+          },
+          refresh: function () {                // the frame changed (scrubber, undo, rotate, meme)
+            if (!active) return;
+            var f = state.frames[state.currentIdx]; if (!f) return release();
+            if (f.source === shown) return;
+            if (f.source.width !== view.width || f.source.height !== view.height) return load();
+            base = shown = f.source; paint();
+          }
+        };
+      })();
+      ['Crop', 'Cover', 'Draw', 'Eraser', 'Stickers', 'Effects', 'Overlays', 'Motion'].forEach(function (name) {
         var b = document.createElement('button'); b.textContent = name;
-        b.addEventListener('click', function () { open(name); });
+        b.addEventListener('click', function () {
+          if (picks[name] || name === 'Crop' || name === 'Cover') return select(name);
+          if (inline.pending() || tab === 'Crop' || tab === 'Cover') select('Manage');
+          open(name);
+        });
         setTimeout(function () { nav.insertBefore(b, nav.lastChild); });
       });
     }
@@ -4843,6 +4997,7 @@
       scrub.max = Math.max(1, n); q('.ed-n').textContent = n || 1; edHead(Math.min(state.currentIdx, Math.max(0, n - 1)));
       q('.ed-empty').classList.toggle('hidden', n > 0); el.previewCanvas.classList.toggle('hidden', !n);
       drawTrim(); clearTimeout(timer); timer = setTimeout(record, 400);
+      if (inline) inline.refresh();
     };
     Array.prototype.forEach.call(trim.querySelectorAll('i'), function (handle, side) {
       handle.addEventListener('pointerdown', function (e) { e.preventDefault(); stop(); handle.setPointerCapture(e.pointerId); });
@@ -4854,7 +5009,7 @@
         drawCurrentFrame(); edSync();
       });
     });
-    scrub.addEventListener('input', function () { stop(); state.currentIdx = scrub.value - 1; state.seqPos = 0; drawCurrentFrame(); });
+    scrub.addEventListener('input', function () { stop(); state.currentIdx = scrub.value - 1; state.seqPos = 0; drawCurrentFrame(); if (inline) inline.refresh(); });
     q('.ed-play').addEventListener('click', togglePlay);
     new MutationObserver(function () { q('.ed-play').textContent = /pause|stop/i.test(el.btnPlay.textContent) ? '❚❚' : '▶'; })
       .observe(el.btnPlay, { childList: true, characterData: true, subtree: true });
@@ -4866,6 +5021,7 @@
       if (a === 'redo') step(future, past);
       if (a === 'done') {
         if (!state.frames.length) return toast('Add some frames first.', 'warn');
+        if (inline.pending()) return toast('Tap Apply to use your ' + inline.pending().toLowerCase() + ' box, or Start over.', 'warn');
         closeSheets(['exportScreen']);
         openExport('gif');
       }
@@ -4890,20 +5046,21 @@
     // Android Back: returns false only on the home screen, where the app may close.
     // Close every open tool panel and sheet, so none are left floating over another screen.
     function closeSheets(except) {
-      [['ovPanel', 'ovDone'], ['settingsPop', 'stClose'], ['cfgSheet', 'cfgClose'], ['moreMenu', 'moreClose'], ['mmPop', 'mmPopDone'], ['memeSheet', 'mmCancel'], ['colorPop', 'colorDone'], ['fxSheet', 'fxCancel'], ['compressModal', 'cmpCancel'], ['projectsModal', 'projectsClose'], ['textSheet', 'tsCancel'], ['mgSheet', 'mgClose']].forEach(function (c) {
+      [['settingsPop', 'stClose'], ['cfgSheet', 'cfgClose'], ['moreMenu', 'moreClose'], ['mmPop', 'mmPopDone'], ['memeSheet', 'mmCancel'], ['colorPop', 'colorDone'], ['fxSheet', 'fxCancel'], ['compressModal', 'cmpCancel'], ['projectsModal', 'projectsClose'], ['textSheet', 'tsCancel'], ['mgSheet', 'mgClose']].forEach(function (c) {
         var node = $(c[0]), btn = $(c[1]);
         if (node && btn && !node.classList.contains('hidden') && !(except && except.indexOf(c[0]) > -1)) btn.click();
       });
-      ['ov-open', 'cfg-open', 'sheet-open'].forEach(function (k) { document.body.classList.remove(k); });
+      ['cfg-open', 'sheet-open'].forEach(function (k) { document.body.classList.remove(k); });
     }
     window.edBack = function () {
       var open = function (id) { return !$(id).classList.contains('hidden'); };
-      var closers = [['ovPanel', 'ovDone'], ['settingsPop', 'stClose'], ['cfgSheet', 'cfgClose'], ['moreMenu', 'moreClose'], ['mmPop', 'mmPopDone'], ['memeSheet', 'mmCancel'], ['exportScreen', 'exClose'], ['colorPop', 'colorDone'], ['fxSheet', 'fxCancel'], ['compressModal', 'cmpCancel'], ['projectsModal', 'projectsClose'], ['textSheet', 'tsCancel'], ['mgSheet', 'mgClose']];
+      var closers = [['settingsPop', 'stClose'], ['cfgSheet', 'cfgClose'], ['moreMenu', 'moreClose'], ['mmPop', 'mmPopDone'], ['memeSheet', 'mmCancel'], ['exportScreen', 'exClose'], ['colorPop', 'colorDone'], ['fxSheet', 'fxCancel'], ['compressModal', 'cmpCancel'], ['projectsModal', 'projectsClose'], ['textSheet', 'tsCancel'], ['mgSheet', 'mgClose']];
       for (var i = 0; i < closers.length; i++) {
         if (open(closers[i][0])) { $(closers[i][1]).click(); return true; }
       }
       if (open('recoverModal')) return true;          // needs an explicit Restore or Discard
       if (!home.classList.contains('hidden')) return false;
+      if (tab === 'Crop' || tab === 'Cover' || tab === 'Layers') { select('Manage'); return true; }
       stop(); show(true); home.classList.remove('hidden');
       return true;
     };
